@@ -62,7 +62,8 @@ class GameSimulation(
         const val MAX_PARTICLES = 960
         const val MAX_RIPPLES = 4
         const val MAX_DECALS = 16
-        const val MAX_DMG_NUMS = 24
+        const val MAX_DMG_NUMS = 28
+        const val MAX_HAZARDS = 14
         const val FIXED_DT = 1f / 60f
         const val FLY_IN_DURATION = 1.15f
         const val INTRO_CUTSCENE_DURATION = 9.0f
@@ -194,6 +195,16 @@ class GameSimulation(
     var activeBossSlot = -1
     var activeMiniBossSlot = -1
     var lastBossWave = 0
+    private var worldEventCooldown = 26f
+    private var worldEventRemaining = 0f
+    private var worldEventSpawnTimer = 0f
+    private var worldEventType = -1
+    private var worldEventLabel = ""
+    var worldEventProgress = 0f
+    private var hunterInstinct = false
+    private var frostCore = false
+    private var phaseStep = false
+    private var slowDurationMult = 1f
     var lastMiniBossWave = 0
     var rerollsRemaining = 2
     var currentMutator = ArenaMutator.NONE
@@ -306,6 +317,18 @@ class GameSimulation(
     val pColorG = FloatArray(MAX_PROJ)
     val pColorB = FloatArray(MAX_PROJ)
     val pLastHit = IntArray(MAX_PROJ)
+    val pPullPlayer = BooleanArray(MAX_PROJ)
+
+    // Telegraphs and temporary arena geometry (impact zones, mines, solid spike pillars).
+    val hActive = BooleanArray(MAX_HAZARDS)
+    val hX = FloatArray(MAX_HAZARDS)
+    val hZ = FloatArray(MAX_HAZARDS)
+    val hRadius = FloatArray(MAX_HAZARDS)
+    val hTimer = FloatArray(MAX_HAZARDS)
+    val hLife = FloatArray(MAX_HAZARDS)
+    val hType = IntArray(MAX_HAZARDS)
+    val hAngle = FloatArray(MAX_HAZARDS)
+    private var hazardCursor = 0
 
     // XP Gems pool (gValue == 99 denotes Crimson Blood Vitality Orb!)
     val gActive = BooleanArray(MAX_GEMS)
@@ -496,6 +519,16 @@ class GameSimulation(
         activeMiniBossSlot = -1
         lastBossWave = 0
         lastMiniBossWave = 0
+        worldEventCooldown = 26f
+        worldEventRemaining = 0f
+        worldEventSpawnTimer = 0f
+        worldEventType = -1
+        worldEventLabel = ""
+        worldEventProgress = 0f
+        hunterInstinct = false
+        frostCore = false
+        phaseStep = false
+        slowDurationMult = 1f
         val greedRank = metaRank(MetaUpgrade.GREED_SHARDS)
         rerollsRemaining = 2 + (if (greedRank >= 3) 1 else 0) + (if (greedRank >= 5) 1 else 0)
         currentMutator = ArenaMutator.NONE
@@ -620,6 +653,12 @@ class GameSimulation(
                 "evo_ult_surge" -> { ultSurge = true; ultCharge = min(1f, ultCharge + 0.35f); activeEvolutions.add("Pętla Zaćmienia") }
                 "evo_magnet_gold" -> { eclipseXpBoost = true; gemMagnetBonus += 8f; activeEvolutions.add("Złoty Relikwiarz") }
                 "evo_berserk" -> { berserkTempo = true; fireRateMult *= 1.10f; activeEvolutions.add("Furia Krawędzi") }
+                "evo_hunter" -> { hunterInstinct = true; titanSlayer = true; activeEvolutions.add("Instynkt Łowcy") }
+                "evo_arsenal" -> { altFireDmgMult *= 1.25f; altFireCdMult *= 0.88f; altFireCharge = 1f; activeEvolutions.add("Arsenał Reliktów") }
+                "evo_tempest" -> { fireRateMult *= 1.13f; moveMult *= 1.08f; activeEvolutions.add("Burza Żaru") }
+                "evo_frost" -> { frostCore = true; slowOnHit = true; slowDurationMult *= 1.75f; activeEvolutions.add("Rdzeń Mrozu") }
+                "evo_phase" -> { phaseStep = true; dashCooldownBase *= 0.78f; maxShield += 1f; shield = min(maxShield, shield + 1f); activeEvolutions.add("Krok Fazowy") }
+                "evo_crit" -> { critChance = (critChance + 0.12f).coerceAtMost(0.42f); activeEvolutions.add("Oko Egzekutora") }
                 "pact_blood" -> { bloodPact = true; dmgMult *= 1.48f; maxShield = max(1f, maxShield - 1f); shield = min(shield, maxShield); activePacts.add("Pakt Krwi") }
                 "pact_whisper" -> { whisperPact = true; moveMult *= 1.22f; ultCharge = min(1f, ultCharge + 0.45f); activePacts.add("Pakt Szeptu") }
                 "pact_shadow" -> { shadowPact = true; fireRateMult *= 1.32f; gemMagnetBonus += 7f; activePacts.add("Pakt Cienia") }
@@ -889,11 +928,14 @@ class GameSimulation(
             rollWaveContract(wave = wave)
             spawnWaveOpening()
 
-            // Spawn Archon Boss every 3rd wave
-            if (wave >= 3 && wave % 3 == 0 && activeBossSlot == -1 && wave != lastBossWave) {
+            // Distinct level guardians escalate every fifth wave; Archon keeps the third-wave slot.
+            if (wave >= 5 && wave % 5 == 0 && activeBossSlot == -1 && wave != lastBossWave) {
+                lastBossWave = wave
+                spawnGatekeeperBoss()
+            } else if (wave >= 3 && wave % 3 == 0 && activeBossSlot == -1 && wave != lastBossWave) {
                 lastBossWave = wave
                 spawnArchonBoss()
-            } else if ((wave == 2 || (wave >= 4 && wave % 3 != 0)) && activeMiniBossSlot == -1 && wave != lastMiniBossWave) {
+            } else if ((wave == 2 || (wave >= 4 && wave % 3 != 0 && wave % 5 != 0)) && activeMiniBossSlot == -1 && wave != lastMiniBossWave) {
                 // Spawn Mini-Boss on non-Archon escalation waves!
                 lastMiniBossWave = wave
                 spawnMiniBossForWave()
@@ -1150,9 +1192,9 @@ class GameSimulation(
         val maxActiveForWave = min(MAX_ENEMIES - 6, 11 + wave * 4)
         if (spawnTimer <= 0f && activeEnemyCount < maxActiveForWave) {
             val rate = max(0.36f, 1.72f - wave * 0.13f)
-            spawnTimer = rate
-            val baseEliteChance = (0.12f + wave * 0.022f).coerceAtMost(0.38f)
-            val eliteChance = if (currentMutator == ArenaMutator.ELITE_SWARM) (baseEliteChance + 0.18f).coerceAtMost(0.55f) else baseEliteChance
+            spawnTimer = rate / (if (worldEventType == 1 && worldEventRemaining > 0f) 1.26f else 1f)
+            val baseEliteChance = (0.12f + wave * 0.022f + if (worldEventType == 2 && worldEventRemaining > 0f) 0.16f else 0f).coerceAtMost(0.48f)
+            val eliteChance = if (currentMutator == ArenaMutator.ELITE_SWARM) (baseEliteChance + 0.18f).coerceAtMost(0.62f) else baseEliteChance
             spawnRandomEnemy(forceElite = (randFloat() < eliteChance))
         }
         relicSpawnTimer -= dt * tempoMultiplier
@@ -1170,6 +1212,8 @@ class GameSimulation(
             updateShrineProximity()
         }
 
+        updateWorldEvents(dt)
+        updateHazards(dt)
         updateEnemies(dt)
         updateProjectiles(dt)
         updateGems(dt)
@@ -1675,8 +1719,12 @@ class GameSimulation(
                 }
             } else {
                 when {
-                    wave >= 3 && r > 0.90f -> EnemyKind.JUGGERNAUT
-                    wave >= 3 && r > 0.80f -> EnemyKind.SENTINEL
+                    wave >= 5 && r > 0.95f -> EnemyKind.RIFTWEAVER
+                    wave >= 4 && r > 0.92f -> EnemyKind.MORTAR
+                    wave >= 4 && r > 0.89f -> EnemyKind.SAPPER
+                    wave >= 3 && r > 0.86f -> EnemyKind.HARPOONER
+                    wave >= 3 && r > 0.81f -> EnemyKind.JUGGERNAUT
+                    wave >= 3 && r > 0.76f -> EnemyKind.SENTINEL
                     wave >= 2 && r > 0.70f -> EnemyKind.SERAPH
                     wave >= 2 && r > 0.59f -> EnemyKind.WRAITH
                     wave >= 2 && r > 0.48f -> EnemyKind.ORACLE
@@ -1688,11 +1736,13 @@ class GameSimulation(
             }
         }
         val eliteAffix = if (forceElite) {
-            val eRoll = nextEliteRandInt(3)
-            when (eRoll) {
+            when (nextEliteRandInt(6)) {
                 0 -> EliteAffix.ARMORED
                 1 -> EliteAffix.FRENZIED
-                else -> EliteAffix.BLOOD
+                2 -> EliteAffix.BLOOD
+                3 -> EliteAffix.PHASED
+                4 -> EliteAffix.BROOD
+                else -> EliteAffix.VOIDBOUND
             }
         } else EliteAffix.NONE
 
@@ -1728,6 +1778,9 @@ class GameSimulation(
             EliteAffix.ARMORED -> 2.1f
             EliteAffix.FRENZIED -> 1.5f
             EliteAffix.BLOOD -> 1.85f
+            EliteAffix.PHASED -> 1.55f
+            EliteAffix.BROOD -> 1.7f
+            EliteAffix.VOIDBOUND -> 2.0f
             EliteAffix.NONE -> 1.0f
         }
         val hp = kind.baseHp * hpScale
@@ -1750,6 +1803,10 @@ class GameSimulation(
             EnemyKind.HERALD -> 2.6f
             EnemyKind.MATRIARCH -> 1.05f
             EnemyKind.INQUISITOR -> 1.85f
+            EnemyKind.SAPPER, EnemyKind.MORTAR -> 0.75f
+            EnemyKind.RIFTWEAVER -> 2.8f
+            EnemyKind.HARPOONER -> 1.5f
+            EnemyKind.GATEKEEPER -> 1.35f
             EnemyKind.ARCHON -> 5.4f
         }
         eZ[slot] = sz
@@ -2848,6 +2905,7 @@ class GameSimulation(
                 pRadius[i] = radius; pLife[i] = life
                 pColorR[i] = cr; pColorG[i] = cg; pColorB[i] = cb
                 pLastHit[i] = -1
+                pPullPlayer[i] = false
                 return
             }
         }
@@ -2929,7 +2987,10 @@ class GameSimulation(
 
     private fun resetPools() {
         eActive.fill(false)
+        eActive.fill(false)
         pActive.fill(false)
+        pPullPlayer.fill(false)
+        hActive.fill(false)
         gActive.fill(false)
         relActive.fill(false)
         dnActive.fill(false)
