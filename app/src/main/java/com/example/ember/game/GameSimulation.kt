@@ -1013,7 +1013,7 @@ class GameSimulation(
             slowMoTimer = 0.22f
             perfectDashFlash = 1f
             ultCharge = min(1f, ultCharge + ultGain)
-            dashCooldown = dashCooldownBase * 0.4f
+            dashCooldown = dashCooldownBase * (if (phaseStep) 0.25f else 0.4f)
             chromaticAberration = 0.48f
             showSubtitle("IDEALNY ZRYW! +${(ultGain * 100f).toInt()}% ULT", 1.5f)
             audio.playPerfectDash()
@@ -2075,7 +2075,8 @@ class GameSimulation(
 
         if (shield <= 0f) {
             mode = GameMode.DEAD
-            val archonBonusShards = bossesKilled * bestiaryTier(EnemyKind.ARCHON) * 12
+            val archonBonusShards = runKillsByKind[EnemyKind.ARCHON.id] * bestiaryTier(EnemyKind.ARCHON) * 12 +
+                runKillsByKind[EnemyKind.GATEKEEPER.id] * bestiaryTier(EnemyKind.GATEKEEPER) * 18
             val cultistShardMult = 1f + bestiaryTier(EnemyKind.CULTIST) * 0.06f
             val baseShards = (kills * 2 + elitesKilled * 14 + bossesKilled * 60 + wave * 6 + (maxStreak / 2)).coerceAtLeast(10)
             val shardsEarned = ((baseShards + archonBonusShards) * cultistShardMult).toInt()
