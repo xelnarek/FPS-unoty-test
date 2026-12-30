@@ -561,6 +561,17 @@ fun ResultCardOverlay(
                     BadgeChip("+${result.ashShardsEarned} ✦ POPIOŁU", BellAmethystBright)
                 }
 
+                if (result.newBestiaryTiers.isNotEmpty()) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        result.newBestiaryTiers.take(2).forEach { tierLabel ->
+                            BadgeChip("BESTIARIUSZ: $tierLabel", EmberGold)
+                        }
+                    }
+                }
+
                 GothicDivider(color = topCol)
 
                 Row(

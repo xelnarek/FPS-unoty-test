@@ -33,6 +33,7 @@ import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.HdrOn
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.RecordVoiceOver
+import androidx.compose.material.icons.outlined.ScreenRotation
 import androidx.compose.material.icons.outlined.TrackChanges
 import androidx.compose.material.icons.outlined.Vibration
 import androidx.compose.material3.Icon
@@ -106,6 +107,7 @@ private fun romanLevel(level: Int): String = when (level) {
 @Composable
 fun Codex3DOverlay(
     selectedKind: EnemyKind,
+    profile: UserProfile,
     input: GameInput,
     onSelectKind: (EnemyKind) -> Unit,
     onBack: () -> Unit
@@ -255,6 +257,62 @@ fun Codex3DOverlay(
                         style = MaterialTheme.typography.bodyMedium,
                         color = ShieldCyan
                     )
+
+                    val bKills = profile.bestiaryCount(selectedKind)
+                    val bTier = profile.bestiaryTier(selectedKind)
+                    val bNext = profile.bestiaryNextTarget(selectedKind)
+                    val bFrac = if (bTier >= 3) 1f else (bKills.toFloat() / bNext.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f)
+                    val bBadge = when (bTier) {
+                        1 -> "PRÓG I"
+                        2 -> "PRÓG II"
+                        3 -> "PRÓG III · MAKS."
+                        else -> "NIEODKRYTY"
+                    }
+                    Surface(
+                        color = ObsidianSurface,
+                        shape = RoundedCornerShape(6.dp),
+                        border = BorderStroke(1.dp, if (bTier > 0) EmberGold.copy(alpha = 0.72f) else AshBorder),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "BESTIARIUSZ · $bKills / $bNext",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = if (bTier > 0) EmberGold else BoneText
+                                )
+                                BadgeChip(bBadge, if (bTier > 0) EmberGold else AshText)
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(5.dp)
+                                    .background(Color.White.copy(alpha = 0.12f), RoundedCornerShape(3.dp))
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxHeight()
+                                        .fillMaxWidth(bFrac)
+                                        .background(
+                                            Brush.horizontalGradient(listOf(ThreatCrimson, EmberCopper, EmberGold)),
+                                            RoundedCornerShape(3.dp)
+                                        )
+                                )
+                            }
+                            Text(
+                                text = selectedKind.bestiaryBonusLabel(bTier),
+                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.sp),
+                                color = if (bTier > 0) EmberGold else AshText
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -264,6 +322,7 @@ fun Codex3DOverlay(
 @Composable
 fun OptionsOverlay(
     profile: UserProfile,
+    hasGyro: Boolean,
     checksum: String,
     hasBackup: Boolean,
     onUpdateSettings: (GameSettings) -> Unit,
@@ -541,6 +600,30 @@ fun OptionsOverlay(
                                     valueRange = 0.4f..2.2f,
                                     colors = SliderDefaults.colors(thumbColor = EmberGold, activeTrackColor = EmberCopper)
                                 )
+                            }
+                        }
+
+                        IconToggleRow(
+                            icon = Icons.Outlined.ScreenRotation,
+                            label = if (hasGyro) "Celowanie żyroskopem" else "Celowanie żyroskopem (Brak żyroskopu w urządzeniu)",
+                            checked = hasGyro && settings.gyroEnabled,
+                            tag = "toggle_gyro",
+                            enabled = hasGyro
+                        ) {
+                            if (hasGyro) onUpdateSettings(settings.copy(gyroEnabled = it))
+                        }
+
+                        if (hasGyro && settings.gyroEnabled) {
+                            GothicPanel(topAccent = ShieldCyan, bottomAccent = EmberGold, contentPadding = 14.dp) {
+                                Column {
+                                    SectionLabel("CZUŁOŚĆ ŻYROSKOPU: ${"%.2f".format(settings.gyroSensitivity)}×")
+                                    Slider(
+                                        value = settings.gyroSensitivity,
+                                        onValueChange = { onUpdateSettings(settings.copy(gyroSensitivity = it)) },
+                                        valueRange = 0.35f..2.2f,
+                                        colors = SliderDefaults.colors(thumbColor = ShieldCyan, activeTrackColor = EmberGold)
+                                    )
+                                }
                             }
                         }
                     }
@@ -914,12 +997,13 @@ private fun IconToggleRow(
     label: String,
     checked: Boolean,
     tag: String,
+    enabled: Boolean = true,
     onCheckedChange: (Boolean) -> Unit
 ) {
     Surface(
         color = ObsidianSurface,
         shape = RoundedCornerShape(6.dp),
-        border = BorderStroke(1.dp, if (checked) BellAmethyst.copy(alpha = 0.55f) else AshBorder),
+        border = BorderStroke(1.dp, if (checked && enabled) BellAmethyst.copy(alpha = 0.55f) else AshBorder),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
@@ -932,17 +1016,18 @@ private fun IconToggleRow(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (checked) EmberGold else AshText,
+                tint = if (checked && enabled) EmberGold else AshText,
                 modifier = Modifier.size(20.dp)
             )
             Text(
                 text = label,
                 style = MaterialTheme.typography.bodyLarge,
-                color = BoneText,
+                color = if (enabled) BoneText else AshText,
                 modifier = Modifier.weight(1f)
             )
             Switch(
                 checked = checked,
+                enabled = enabled,
                 onCheckedChange = onCheckedChange,
                 modifier = Modifier.testTag(tag),
                 colors = SwitchDefaults.colors(

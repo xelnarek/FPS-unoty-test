@@ -235,12 +235,12 @@ class AudioEngine3D {
                 ArenaType.ECLIPSE_ALTAR -> 6200
                 ArenaType.OPEN_ABYSS -> 3600
             }
-            val pauseAtten = if (paused) 0.25f else 1.0f
+            val pauseAtten = if (paused) 0.08f else 1.0f
             val deadAtten = 1f - deadMuffle * 0.55f
-            val targetLp = if (paused || deadMuffle > 0.5f) 0.14f else if (lowHpFactor > 0.4f) 0.38f else 0.88f
+            val targetLp = if (paused || deadMuffle > 0.5f) 0.14f else if (lowHpFactor > 0.4f) 0.42f else 0.88f
 
             val baseDroneFreq = (if (bossActive) 38f else 46f) + waveIntensity * 14f + (tempoFactor - 1f) * 10f
-            val beatPeriod = (0.68f / tempoFactor).coerceIn(0.32f, 0.72f)
+            val beatPeriod = (0.66f / tempoFactor).coerceIn(0.30f, 0.70f)
 
             for (i in 0 until FRAME_SAMPLES) {
                 bellDuck *= 0.99985f
@@ -260,31 +260,74 @@ class AudioEngine3D {
                 var mixR = (sin(dronePhase1 + 0.24f) * 0.26f + sin(dronePhase2 - 0.19f) * (0.10f + waveIntensity * 0.12f) - bossGrowl) *
                     droneMod * droneGain * pauseAtten * (1f - bellDuck * 0.4f)
 
-                // Accelerating gothic war-drum pulse during action
-                if (!paused && deadMuffle < 0.5f && waveIntensity > 0.08f) {
+                // Escalating multi-layer gothic war drums (kick + ritual tom + iron snare rim)
+                if (!paused && deadMuffle < 0.5f && waveIntensity > 0.06f) {
                     drumTimer += dt
                     if (drumTimer >= beatPeriod) {
                         drumTimer -= beatPeriod
-                        drumBeatIdx = (drumBeatIdx + 1) and 3
+                        drumBeatIdx = (drumBeatIdx + 1) and 7
                     }
-                    val accent = if (drumBeatIdx == 0) 1.0f else if (drumBeatIdx == 2) 0.65f else if (bossActive) 0.45f else 0.22f
-                    val drumEnv = exp(-drumTimer * (16f + tempoFactor * 4f)) * accent
-                    val kick = sin(drumTimer * TWO_PI * (52f - drumTimer * 110f).coerceAtLeast(28f)) * drumEnv *
-                        (0.08f + waveIntensity * 0.14f + if (bossActive) 0.10f else 0f) * droneGain
-                    mixL += kick
-                    mixR += kick
+                    val step = drumBeatIdx
+                    val kickAccent = when (step) {
+                        0 -> 1.0f
+                        4 -> 0.85f
+                        6 -> if (bossActive || waveIntensity > 0.55f) 0.65f else 0f
+                        else -> 0f
+                    }
+                    val kickEnv = exp(-drumTimer * (15f + tempoFactor * 4f)) * kickAccent
+                    val kick = sin(drumTimer * TWO_PI * (54f - drumTimer * 120f).coerceAtLeast(28f)) * kickEnv *
+                        (0.11f + waveIntensity * 0.16f + if (bossActive) 0.12f else 0f)
+
+                    // Mid tribal tom accent on syncopated beats at rising intensity
+                    var tom = 0f
+                    if (waveIntensity > 0.22f || bossActive) {
+                        val tomAccent = when (step) {
+                            2 -> 0.72f
+                            3 -> if (bossActive) 0.58f else 0.35f
+                            5 -> 0.60f
+                            7 -> if (waveIntensity > 0.52f || bossActive) 0.82f else 0.40f
+                            else -> 0f
+                        }
+                        if (tomAccent > 0f) {
+                            val tomEnv = exp(-drumTimer * 22f) * tomAccent
+                            val tomFreq = if (step == 7) 132f else 104f
+                            tom = sin(drumTimer * TWO_PI * (tomFreq - drumTimer * 95f).coerceAtLeast(62f)) * tomEnv *
+                                (0.07f + waveIntensity * 0.10f)
+                        }
+                    }
+
+                    // Sharp iron snare-rim / ritual clap on off-beats during high tension
+                    var rimL = 0f
+                    var rimR = 0f
+                    if ((waveIntensity > 0.42f || bossActive) && (step == 2 || step == 6)) {
+                        val rimEnv = exp(-drumTimer * 36f)
+                        val n = nextNoise()
+                        val crack = (n * 0.62f + sin(drumTimer * TWO_PI * 240f) * 0.38f) * rimEnv *
+                            (0.06f + (if (bossActive) 0.08f else 0.04f) * waveIntensity)
+                        rimL = crack * if (step == 2) 1.1f else 0.78f
+                        rimR = crack * if (step == 6) 1.1f else 0.78f
+                    }
+
+                    val drumScale = droneGain * (1f - bellDuck * 0.35f)
+                    mixL += (kick + tom * 0.90f + rimL) * drumScale
+                    mixR += (kick + tom * 1.10f + rimR) * drumScale
                 }
 
-                // Low HP pulse heartbeat
-                if (lowHpFactor > 0.25f && !paused && deadMuffle < 0.5f) {
+                // Realistic double "lub-dub" heartbeat at low shield
+                if (lowHpFactor > 0.2f && !paused && deadMuffle < 0.5f) {
                     heartbeatTimer += dt
-                    val period = (0.82f / tempoFactor).coerceAtLeast(0.48f)
+                    val period = (0.86f / (0.95f + lowHpFactor * 0.25f + (tempoFactor - 1f) * 0.32f)).coerceIn(0.46f, 0.92f)
                     if (heartbeatTimer >= period) heartbeatTimer -= period
-                    val thump = if (heartbeatTimer < 0.18f) {
-                        exp(-heartbeatTimer * 24f) * sin(heartbeatTimer * TWO_PI * 52f)
+                    val lub = if (heartbeatTimer < 0.14f) {
+                        exp(-heartbeatTimer * 26f) * sin(heartbeatTimer * TWO_PI * 54f)
                     } else 0f
-                    mixL += thump * 0.26f * lowHpFactor
-                    mixR += thump * 0.26f * lowHpFactor
+                    val dubOffset = heartbeatTimer - 0.17f
+                    val dub = if (dubOffset >= 0f && dubOffset < 0.12f) {
+                        exp(-dubOffset * 32f) * sin(dubOffset * TWO_PI * 72f) * 0.78f
+                    } else 0f
+                    val pulse = (lub + dub) * (0.24f + 0.18f * lowHpFactor) * lowHpFactor
+                    mixL += pulse
+                    mixR += pulse
                 }
 
                 // Synthesize active SFX voices

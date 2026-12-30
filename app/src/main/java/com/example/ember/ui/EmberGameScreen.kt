@@ -16,6 +16,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.example.ember.audio.AudioEngine3D
 import com.example.ember.data.ProfileStore
 import com.example.ember.game.GameSimulation
+import com.example.ember.game.GyroscopeController
 import com.example.ember.gfx.EmberRenderer
 import com.example.ember.model.GameMode
 import com.example.ember.model.GameSettings
@@ -31,17 +32,24 @@ fun EmberGameScreen() {
 
     val audio = remember { AudioEngine3D() }
     val sim = remember {
+        var self: GameSimulation? = null
         GameSimulation(
             audio = audio,
             onRunFinished = { result ->
-                profile = profileStore.recordRun(profile, result)
+                val updated = profileStore.recordRun(profile, result)
+                profile = updated
+                self?.bestTimeSec = updated.bestTimeSec
+                self?.bestiaryKills = updated.bestiaryKills
             }
         ).apply {
+            self = this
             settings = profile.settings
             bestTimeSec = profile.bestTimeSec
             metaRanks = profile.metaRanks
+            bestiaryKills = profile.bestiaryKills
         }
     }
+    val gyroController = remember { GyroscopeController(context, sim) }
 
     val mainHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
     val renderer = remember {
@@ -56,15 +64,22 @@ fun EmberGameScreen() {
 
     DisposableEffect(lifecycleOwner) {
         audio.start()
+        if (profile.settings.gyroEnabled && gyroController.hasGyro) {
+            gyroController.start()
+        }
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
             when (event) {
                 androidx.lifecycle.Lifecycle.Event.ON_RESUME -> {
                     glView?.onResume()
                     audio.setPaused(sim.mode == GameMode.PAUSED || sim.mode == GameMode.CHOICE)
+                    if (sim.settings.gyroEnabled && gyroController.hasGyro) {
+                        gyroController.start()
+                    }
                 }
                 androidx.lifecycle.Lifecycle.Event.ON_PAUSE -> {
                     glView?.onPause()
                     audio.setPaused(true)
+                    gyroController.stop()
                 }
                 else -> Unit
             }
@@ -72,6 +87,7 @@ fun EmberGameScreen() {
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
+            gyroController.stop()
             audio.stop()
             glView?.queueEvent { renderer.release() }
         }
@@ -81,6 +97,11 @@ fun EmberGameScreen() {
         profile = profile.copy(settings = updated)
         profileStore.save(profile)
         sim.settings = updated
+        if (updated.gyroEnabled && gyroController.hasGyro) {
+            gyroController.start()
+        } else {
+            gyroController.stop()
+        }
     }
 
     fun applyMetaPurchase(upgrade: MetaUpgrade): Result<Unit> {
@@ -195,6 +216,7 @@ fun EmberGameScreen() {
 
             GameMode.CODEX -> Codex3DOverlay(
                 selectedKind = sim.codexKind,
+                profile = profile,
                 input = sim.input,
                 onSelectKind = { kind -> sim.codexKind = kind },
                 onBack = { sim.mode = GameMode.MENU }
@@ -202,6 +224,7 @@ fun EmberGameScreen() {
 
             GameMode.OPTIONS -> OptionsOverlay(
                 profile = profile,
+                hasGyro = gyroController.hasGyro,
                 checksum = profileStore.checksumPreview(profile),
                 hasBackup = profileStore.hasPreviousBackup(),
                 onUpdateSettings = ::applySettings,
@@ -220,6 +243,12 @@ fun EmberGameScreen() {
                         sim.settings = imported.settings
                         sim.bestTimeSec = imported.bestTimeSec
                         sim.metaRanks = imported.metaRanks
+                        sim.bestiaryKills = imported.bestiaryKills
+                        if (imported.settings.gyroEnabled && gyroController.hasGyro) {
+                            gyroController.start()
+                        } else {
+                            gyroController.stop()
+                        }
                     }
                 },
                 onRestoreBackup = {
@@ -228,6 +257,12 @@ fun EmberGameScreen() {
                         sim.settings = restored.settings
                         sim.bestTimeSec = restored.bestTimeSec
                         sim.metaRanks = restored.metaRanks
+                        sim.bestiaryKills = restored.bestiaryKills
+                        if (restored.settings.gyroEnabled && gyroController.hasGyro) {
+                            gyroController.start()
+                        } else {
+                            gyroController.stop()
+                        }
                     }
                 },
                 onBack = { sim.mode = GameMode.MENU }

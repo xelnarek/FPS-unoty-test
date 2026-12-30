@@ -86,6 +86,11 @@ class ProfileStore(private val context: Context) {
         val masteryGain = (result.kills + result.elitesKilled * 8 + result.bossesKilled * 35 + (result.timeSec / 2f).toInt())
         newMastery[classKey] = (newMastery[classKey] ?: 0) + masteryGain
 
+        val newBestiary = current.bestiaryKills.toMutableMap()
+        result.killsByKind.forEach { (kindKey, count) ->
+            if (count > 0) newBestiary[kindKey] = (newBestiary[kindKey] ?: 0) + count
+        }
+
         val updated = current.copy(
             bestTimeSec = maxOf(current.bestTimeSec, result.timeSec),
             bestKills = maxOf(current.bestKills, result.kills),
@@ -96,6 +101,7 @@ class ProfileStore(private val context: Context) {
             ashShards = current.ashShards + result.ashShardsEarned,
             bossesSlain = current.bossesSlain + result.bossesKilled,
             classMastery = newMastery,
+            bestiaryKills = newBestiary,
             introSeen = true
         )
         save(updated, keepBackup = true)
@@ -183,9 +189,11 @@ class ProfileStore(private val context: Context) {
         profile.metaRanks.forEach { (k, v) -> metaJson.put(k, v) }
         val masteryJson = JSONObject()
         profile.classMastery.forEach { (k, v) -> masteryJson.put(k, v) }
+        val bestiaryJson = JSONObject()
+        profile.bestiaryKills.forEach { (k, v) -> bestiaryJson.put(k, v) }
 
         return JSONObject().apply {
-            put("v", 2)
+            put("v", 3)
             put("bestTimeSec", profile.bestTimeSec.toDouble())
             put("bestKills", profile.bestKills)
             put("bestStreak", profile.bestStreak)
@@ -198,6 +206,7 @@ class ProfileStore(private val context: Context) {
             put("metaRanks", metaJson)
             put("introSeen", profile.introSeen)
             put("classMastery", masteryJson)
+            put("bestiaryKills", bestiaryJson)
             put("settings", JSONObject().apply {
                 put("quality", s.quality.name)
                 put("arena", s.arena.name)
@@ -209,6 +218,8 @@ class ProfileStore(private val context: Context) {
                 put("aimAssist", s.aimAssist)
                 put("threatArc", s.threatArc)
                 put("sensitivity", s.sensitivity.toDouble())
+                put("gyroEnabled", s.gyroEnabled)
+                put("gyroSensitivity", s.gyroSensitivity.toDouble())
                 put("cathedralVoices", s.cathedralVoices)
                 put("sfxVolume", s.sfxVolume.toDouble())
                 put("droneVolume", s.droneVolume.toDouble())
@@ -246,6 +257,15 @@ class ProfileStore(private val context: Context) {
                 masteryMap[k] = masteryObj.optInt(k, 0)
             }
         }
+        val bestiaryObj = root.optJSONObject("bestiaryKills")
+        val bestiaryMap = mutableMapOf<String, Int>()
+        if (bestiaryObj != null) {
+            val keys = bestiaryObj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                bestiaryMap[k] = bestiaryObj.optInt(k, 0)
+            }
+        }
         val sObj = root.optJSONObject("settings")
         val settings = if (sObj != null) {
             GameSettings(
@@ -259,6 +279,8 @@ class ProfileStore(private val context: Context) {
                 aimAssist = sObj.optBoolean("aimAssist", true),
                 threatArc = sObj.optBoolean("threatArc", true),
                 sensitivity = sObj.optDouble("sensitivity", 1.0).toFloat().coerceIn(0.35f, 2.5f),
+                gyroEnabled = sObj.optBoolean("gyroEnabled", false),
+                gyroSensitivity = sObj.optDouble("gyroSensitivity", 1.0).toFloat().coerceIn(0.3f, 2.5f),
                 cathedralVoices = sObj.optBoolean("cathedralVoices", true),
                 sfxVolume = sObj.optDouble("sfxVolume", 0.85).toFloat().coerceIn(0f, 1f),
                 droneVolume = sObj.optDouble("droneVolume", 0.55).toFloat().coerceIn(0f, 1f),
@@ -280,7 +302,8 @@ class ProfileStore(private val context: Context) {
             bossesSlain = root.optInt("bossesSlain", 0),
             metaRanks = metaMap,
             introSeen = root.optBoolean("introSeen", false),
-            classMastery = masteryMap
+            classMastery = masteryMap,
+            bestiaryKills = bestiaryMap
         )
     }
 

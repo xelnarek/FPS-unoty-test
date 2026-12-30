@@ -5,7 +5,10 @@ import android.opengl.GLSurfaceView
 import android.opengl.Matrix
 import com.example.ember.game.GameSimulation
 import com.example.ember.model.ArenaType
+import com.example.ember.model.DamageNumberHud
 import com.example.ember.model.EliteAffix
+import com.example.ember.model.EnemyKind
+import com.example.ember.model.EnemyMarkerHud
 import com.example.ember.model.GameMode
 import com.example.ember.model.HudSnapshot
 import com.example.ember.model.QualityPreset
@@ -98,6 +101,10 @@ class EmberRenderer(
     private val ripplesFlat = FloatArray(16)
     private val rippleColsFlat = FloatArray(12)
     private val decalsFlat = FloatArray(64)
+    private val projVecIn = FloatArray(4)
+    private val projVecOut = FloatArray(4)
+    private var projOutX = 0f
+    private var projOutY = 0f
 
     // Async procedural texture state (keeps Frame 0 < 50ms for SurfaceSyncGroup)
     @Volatile private var pendingRawTextures: RawPbrTextures? = null
@@ -334,7 +341,61 @@ class EmberRenderer(
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
 
         if (sim.shouldPublishSnapshot()) {
-            onSnapshot(sim.buildSnapshot(fpsEstimate, sim.settings.hdrEnabled && hasFloatBuffer))
+            val dmgNumbers: List<DamageNumberHud>
+            val markers: List<EnemyMarkerHud>
+            if (sim.mode == GameMode.PLAYING) {
+                dmgNumbers = ArrayList(8)
+                for (i in 0 until GameSimulation.MAX_DMG_NUMS) {
+                    if (!sim.dnActive[i]) continue
+                    if (projectWorldToScreen(sim.dnX[i], sim.dnY[i], sim.dnZ[i])) {
+                        val alpha = (sim.dnLife[i] / sim.dnMaxLife[i].coerceAtLeast(0.05f)).coerceIn(0f, 1f)
+                        dmgNumbers.add(
+                            DamageNumberHud(projOutX, projOutY, sim.dnAmount[i], sim.dnCrit[i], alpha)
+                        )
+                    }
+                }
+                markers = ArrayList(8)
+                for (i in 0 until GameSimulation.MAX_ENEMIES) {
+                    if (!sim.eActive[i] || sim.eDissolve[i] > 0f) continue
+                    val isBoss = sim.eKind[i] == EnemyKind.ARCHON.id
+                    val isElite = sim.eElite[i] != 0 && !isBoss
+                    val telegraphing = sim.eTelegraph[i] > 0.35f
+                    if (!isElite && !telegraphing) continue
+                    val topOffset = when (sim.eKind[i]) {
+                        EnemyKind.SQUID.id -> 1.85f
+                        EnemyKind.SPIDER.id -> 1.25f
+                        EnemyKind.ORACLE.id -> 2.15f
+                        EnemyKind.CULTIST.id -> 2.05f
+                        else -> 3.6f
+                    }
+                    if (projectWorldToScreen(sim.eX[i], sim.eY[i] + topOffset, sim.eZ[i])) {
+                        val affix = EliteAffix.entries.getOrElse(sim.eElite[i]) { EliteAffix.NONE }
+                        markers.add(
+                            EnemyMarkerHud(
+                                xNorm = projOutX,
+                                yNorm = projOutY,
+                                hpRatio = (sim.eHp[i] / max(1f, sim.eMaxHp[i])).coerceIn(0f, 1f),
+                                isElite = isElite,
+                                isBoss = isBoss,
+                                affixLabel = affix.label,
+                                affixColorHex = affix.colorHex,
+                                telegraphing = telegraphing
+                            )
+                        )
+                    }
+                }
+            } else {
+                dmgNumbers = emptyList()
+                markers = emptyList()
+            }
+            onSnapshot(
+                sim.buildSnapshot(
+                    fpsEstimate = fpsEstimate,
+                    hdrActive = sim.settings.hdrEnabled && hasFloatBuffer,
+                    damageNumbers = dmgNumbers,
+                    enemyMarkers = markers
+                )
+            )
         }
 
         // Respect user FPS limit (skip sleep on first frames so SurfaceSyncGroup finishes instantly)
@@ -351,6 +412,22 @@ class EmberRenderer(
                 }
             }
         }
+    }
+
+    private fun projectWorldToScreen(x: Float, y: Float, z: Float): Boolean {
+        projVecIn[0] = x
+        projVecIn[1] = y
+        projVecIn[2] = z
+        projVecIn[3] = 1f
+        Matrix.multiplyMV(projVecOut, 0, viewProjM, 0, projVecIn, 0)
+        val w = projVecOut[3]
+        if (w <= 0.1f) return false
+        val ndcX = projVecOut[0] / w
+        val ndcY = projVecOut[1] / w
+        if (ndcX < -1.08f || ndcX > 1.08f || ndcY < -1.08f || ndcY > 1.08f) return false
+        projOutX = (ndcX + 1f) * 0.5f
+        projOutY = (1f - ndcY) * 0.5f
+        return true
     }
 
     private fun compileNextPrograms(count: Int) {

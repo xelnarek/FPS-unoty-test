@@ -3,13 +3,16 @@ package com.example.ember.game
 import com.example.ember.audio.AudioEngine3D
 import com.example.ember.model.ArenaType
 import com.example.ember.model.ChoiceKind
+import com.example.ember.model.DamageNumberHud
 import com.example.ember.model.EliteAffix
 import com.example.ember.model.EnemyKind
+import com.example.ember.model.EnemyMarkerHud
 import com.example.ember.model.GameMode
 import com.example.ember.model.GameSettings
 import com.example.ember.model.HudSnapshot
 import com.example.ember.model.MetaUpgrade
 import com.example.ember.model.PlayerClass
+import com.example.ember.model.RadarBlipHud
 import com.example.ember.model.RunResult
 import com.example.ember.model.StatusFlags
 import com.example.ember.model.UpgradeOption
@@ -52,6 +55,7 @@ class GameSimulation(
         const val MAX_PARTICLES = 960
         const val MAX_RIPPLES = 4
         const val MAX_DECALS = 16
+        const val MAX_DMG_NUMS = 20
         const val FIXED_DT = 1f / 60f
         const val FLY_IN_DURATION = 1.15f
         const val INTRO_CUTSCENE_DURATION = 9.0f
@@ -66,6 +70,10 @@ class GameSimulation(
     @Volatile var codexKind = EnemyKind.SQUID
     @Volatile var bestTimeSec = 0f
     @Volatile var metaRanks: Map<String, Int> = emptyMap()
+    @Volatile var bestiaryKills: Map<String, Int> = emptyMap()
+
+    private fun bestiaryTier(k: EnemyKind): Int = k.bestiaryTierFor(bestiaryKills[k.name] ?: 0)
+    private val runKillsByKind = IntArray(EnemyKind.entries.size)
 
     // Player state
     var px = 0f
@@ -248,6 +256,18 @@ class GameSimulation(
     val gY = FloatArray(MAX_GEMS)
     val gZ = FloatArray(MAX_GEMS)
     val gVy = FloatArray(MAX_GEMS)
+
+    // Floating 3D damage numbers pool (zero-GC)
+    val dnActive = BooleanArray(MAX_DMG_NUMS)
+    val dnX = FloatArray(MAX_DMG_NUMS)
+    val dnY = FloatArray(MAX_DMG_NUMS)
+    val dnZ = FloatArray(MAX_DMG_NUMS)
+    val dnVy = FloatArray(MAX_DMG_NUMS)
+    val dnAmount = IntArray(MAX_DMG_NUMS)
+    val dnCrit = BooleanArray(MAX_DMG_NUMS)
+    val dnLife = FloatArray(MAX_DMG_NUMS)
+    val dnMaxLife = FloatArray(MAX_DMG_NUMS)
+    private var dnCursor = 0
     val gLife = FloatArray(MAX_GEMS)
     val gValue = IntArray(MAX_GEMS)
     val gPhase = FloatArray(MAX_GEMS)
@@ -383,6 +403,7 @@ class GameSimulation(
         kills = 0
         elitesKilled = 0
         bossesKilled = 0
+        runKillsByKind.fill(0)
         perfectDashes = 0
         parries = 0
         lastAdrenalineMilestone = 0
@@ -392,7 +413,8 @@ class GameSimulation(
         eliteRngState = (eliteSeed.toULong() shl 17) xor 0x9E3779B97F4A7C15UL
         spawnTimer = 0.45f
         val bellBase = if (pc == PlayerClass.CANTOR) 9.8f else 13f
-        bellCooldownSec = max(5.2f, bellBase - metaRank(MetaUpgrade.BELL_ECHO) * 1.1f)
+        val cultistBellBonus = bestiaryTier(EnemyKind.CULTIST) * 0.6f
+        bellCooldownSec = max(4.6f, bellBase - metaRank(MetaUpgrade.BELL_ECHO) * 1.1f - cultistBellBonus)
         atmosphereArc = 0f
 
         dmgMult = 1f + metaRank(MetaUpgrade.EMBER_POWER) * 0.06f
@@ -637,6 +659,9 @@ class GameSimulation(
             }
             return
         }
+
+        // Always gently animate floating damage numbers even during hitstop freeze
+        updateDamageNumbers(dt)
 
         // Fixed timestep combat simulation (with brief heroic slow-mo on Perfect Dash!)
         val timeScale = if (slowMoTimer > 0f) {
@@ -901,10 +926,13 @@ class GameSimulation(
     }
 
     private fun checkPerfectDash() {
+        val spiderTier = bestiaryTier(EnemyKind.SPIDER)
+        val rangeBonus = spiderTier * 0.35f
+        val ultGain = (0.24f + spiderTier * 0.04f).coerceAtMost(0.42f)
         var nearDanger = false
         for (i in 0 until MAX_PROJ) {
             if (!pActive[i] || pFriendly[i]) continue
-            if (hypot(pX[i] - px, pZ[i] - pz) < 3.4f && abs(pY[i] - (py + 1.2f)) < 2.2f) {
+            if (hypot(pX[i] - px, pZ[i] - pz) < 3.4f + rangeBonus && abs(pY[i] - (py + 1.2f)) < 2.2f) {
                 nearDanger = true
                 break
             }
@@ -912,7 +940,7 @@ class GameSimulation(
         if (!nearDanger) {
             for (i in 0 until MAX_ENEMIES) {
                 if (!eActive[i] || eDissolve[i] > 0f) continue
-                if (hypot(eX[i] - px, eZ[i] - pz) < 3.2f && eTelegraph[i] > 0.25f) {
+                if (hypot(eX[i] - px, eZ[i] - pz) < 3.2f + rangeBonus && eTelegraph[i] > 0.25f) {
                     nearDanger = true
                     break
                 }
@@ -922,10 +950,10 @@ class GameSimulation(
             perfectDashes++
             slowMoTimer = 0.22f
             perfectDashFlash = 1f
-            ultCharge = min(1f, ultCharge + 0.24f)
+            ultCharge = min(1f, ultCharge + ultGain)
             dashCooldown = dashCooldownBase * 0.4f
             chromaticAberration = 0.48f
-            showSubtitle("IDEALNY ZRYW! +24% ULT", 1.5f)
+            showSubtitle("IDEALNY ZRYW! +${(ultGain * 100f).toInt()}% ULT", 1.5f)
             audio.playPerfectDash()
             triggerRipple(px, pz, 0.18f, 0.85f, 0.92f, 0.95f)
         }
@@ -1505,22 +1533,40 @@ class GameSimulation(
     }
 
     private fun damageEnemy(idx: Int, baseAmount: Float, isCrit: Boolean) {
+        val kindId = eKind[idx]
+        val isBossTarget = kindId == EnemyKind.ARCHON.id
+        val isFlyer = kindId == EnemyKind.SQUID.id || kindId == EnemyKind.ORACLE.id || isBossTarget
+        val squidBonus = if (isFlyer) 1f + bestiaryTier(EnemyKind.SQUID) * 0.05f else 1f
+        val archonBonus = if (isBossTarget) 1f + bestiaryTier(EnemyKind.ARCHON) * 0.07f else 1f
+        val oracleCritBonus = bestiaryTier(EnemyKind.ORACLE) * 0.05f
+
         val critMult = if (isCrit) {
-            if (settings.selectedClass == PlayerClass.LANCER) 2.0f else 1.38f
+            (if (settings.selectedClass == PlayerClass.LANCER) 2.0f else 1.38f) + oracleCritBonus
         } else 1f
         val execMult = if (executeLowHp && eHp[idx] < eMaxHp[idx] * 0.22f) 1.55f else 1f
-        eHp[idx] -= baseAmount * critMult * execMult
+        val finalDmg = baseAmount * critMult * execMult * squidBonus * archonBonus
+        eHp[idx] -= finalDmg
         eHitFlash[idx] = 1f
         hitMarker = 1f
+        spawnDamageNumber(
+            x = eX[idx] + (randFloat() - 0.5f) * 0.65f,
+            y = eY[idx] + (if (isBossTarget) 2.4f else 1.35f) + (randFloat() - 0.5f) * 0.35f,
+            z = eZ[idx] + (randFloat() - 0.5f) * 0.65f,
+            amount = max(1, finalDmg.toInt()),
+            isCrit = isCrit || execMult > 1.1f
+        )
         audio.playHit(stereoPan(eX[idx], eZ[idx]))
         spawnBurst(eX[idx], eY[idx], eZ[idx], 5, 1.5f, 0.85f, 0.35f, 5.5f)
 
         if (eHp[idx] <= 0f && eDissolve[idx] == 0f) {
             eDissolve[idx] = 0.01f
-            val isBoss = eKind[idx] == EnemyKind.ARCHON.id
+            val isBoss = isBossTarget
             val isElite = eElite[idx] != 0 && !isBoss
             val wasMarked = eMarkTimer[idx] > 0f
             kills++
+            if (kindId in runKillsByKind.indices) {
+                runKillsByKind[kindId]++
+            }
 
             // Reaper passive: close kill shield siphon
             if (settings.selectedClass == PlayerClass.REAPER && hypot(eX[idx] - px, eZ[idx] - pz) < 7.5f) {
@@ -1542,6 +1588,8 @@ class GameSimulation(
                 hitstopTimer = 0.09f
                 slowMoTimer = 0.32f
                 shakeMag = 1.25f
+                weaponRecoil = 1.0f
+                fovDeg = min(98f, fovDeg + 4.2f)
                 shockwaveDistort = 1.0f
                 maxShield += 1f
                 shield = maxShield
@@ -1560,8 +1608,10 @@ class GameSimulation(
                 }
             } else if (isElite) {
                 elitesKilled++
-                hitstopTimer = 0.036f
-                shakeMag = max(shakeMag, 0.65f)
+                hitstopTimer = max(hitstopTimer, 0.045f)
+                shakeMag = max(shakeMag, 0.72f)
+                weaponRecoil = max(weaponRecoil, 1.0f)
+                fovDeg = min(96f, fovDeg + 2.8f)
                 spawnDecal(eX[idx], eZ[idx], 3.4f, 1f)
                 spawnBurst(eX[idx], eY[idx], eZ[idx], 28, 1.9f, 0.65f, 0.2f, 8.8f)
                 // Drop crimson Blood Vitality Orb!
@@ -1576,6 +1626,11 @@ class GameSimulation(
                 }
                 audio.playEnemyDeath(stereoPan(eX[idx], eZ[idx]), true)
             } else {
+                // Crisp short kill hitstop & punchy recoil kick on regular kills
+                hitstopTimer = max(hitstopTimer, 0.024f)
+                weaponRecoil = max(weaponRecoil, 0.92f)
+                shakeMag = max(shakeMag, 0.28f)
+                fovDeg = min(94f, fovDeg + 1.8f)
                 audio.playEnemyDeath(stereoPan(eX[idx], eZ[idx]), false)
                 spawnBurst(eX[idx], eY[idx], eZ[idx], 15, 1.9f, 0.65f, 0.2f, 8.2f)
                 val gemCount = 1 + if (eKind[idx] == EnemyKind.ORACLE.id || eKind[idx] == EnemyKind.CULTIST.id) 1 else 0
@@ -1595,6 +1650,34 @@ class GameSimulation(
         }
     }
 
+    private fun spawnDamageNumber(x: Float, y: Float, z: Float, amount: Int, isCrit: Boolean) {
+        val slot = dnCursor
+        dnCursor = (dnCursor + 1) % MAX_DMG_NUMS
+        dnActive[slot] = true
+        dnX[slot] = x
+        dnY[slot] = y
+        dnZ[slot] = z
+        dnVy[slot] = if (isCrit) 2.6f else 1.9f
+        dnAmount[slot] = amount
+        dnCrit[slot] = isCrit
+        val maxL = if (isCrit) 0.92f else 0.68f
+        dnLife[slot] = maxL
+        dnMaxLife[slot] = maxL
+    }
+
+    private fun updateDamageNumbers(dt: Float) {
+        for (i in 0 until MAX_DMG_NUMS) {
+            if (!dnActive[i]) continue
+            dnLife[i] -= dt
+            if (dnLife[i] <= 0f) {
+                dnActive[i] = false
+                continue
+            }
+            dnY[i] += dnVy[i] * dt
+            dnVy[i] *= (1f - min(1f, dt * 3.0f))
+        }
+    }
+
     private fun hurtPlayer(srcX: Float, srcZ: Float) {
         if (invulnTimer > 0f || mode != GameMode.PLAYING) return
         shield -= 1f
@@ -1606,7 +1689,31 @@ class GameSimulation(
 
         if (shield <= 0f) {
             mode = GameMode.DEAD
-            val shardsEarned = (kills * 2 + elitesKilled * 14 + bossesKilled * 60 + wave * 6 + (maxStreak / 2)).coerceAtLeast(10)
+            val archonBonusShards = bossesKilled * bestiaryTier(EnemyKind.ARCHON) * 12
+            val cultistShardMult = 1f + bestiaryTier(EnemyKind.CULTIST) * 0.06f
+            val baseShards = (kills * 2 + elitesKilled * 14 + bossesKilled * 60 + wave * 6 + (maxStreak / 2)).coerceAtLeast(10)
+            val shardsEarned = ((baseShards + archonBonusShards) * cultistShardMult).toInt()
+
+            val runKillsMap = mutableMapOf<String, Int>()
+            val newTiers = mutableListOf<String>()
+            for (k in EnemyKind.entries) {
+                val gained = runKillsByKind[k.id]
+                if (gained > 0) {
+                    runKillsMap[k.name] = gained
+                    val prevTotal = bestiaryKills[k.name] ?: 0
+                    val prevTier = k.bestiaryTierFor(prevTotal)
+                    val nextTier = k.bestiaryTierFor(prevTotal + gained)
+                    if (nextTier > prevTier) {
+                        val roman = when (nextTier) {
+                            1 -> "I"
+                            2 -> "II"
+                            else -> "III"
+                        }
+                        newTiers.add("${k.title.uppercase()} $roman")
+                    }
+                }
+            }
+
             val isNewPb = runTime > bestTimeSec
             val res = RunResult(
                 timeSec = runTime,
@@ -1623,7 +1730,9 @@ class GameSimulation(
                 ashShardsEarned = shardsEarned,
                 perfectDashes = perfectDashes,
                 parries = parries,
-                maxTempo = maxTempoReached
+                maxTempo = maxTempoReached,
+                killsByKind = runKillsMap,
+                newBestiaryTiers = newTiers
             )
             lastResult = res
             if (!resultSent) {
@@ -1902,6 +2011,7 @@ class GameSimulation(
         eActive.fill(false)
         pActive.fill(false)
         gActive.fill(false)
+        dnActive.fill(false)
         ripStrength.fill(0f)
         decAlpha.fill(0f)
         activeEnemyCount = 0
@@ -1918,7 +2028,37 @@ class GameSimulation(
         return false
     }
 
-    fun buildSnapshot(fpsEstimate: Int, hdrActive: Boolean): HudSnapshot {
+    private fun computeRadarBlips(): List<RadarBlipHud> {
+        if (mode != GameMode.PLAYING) return emptyList()
+        val maxRange = 28f
+        val fwdX = -sin(yaw)
+        val fwdZ = -cos(yaw)
+        val rightX = cos(yaw)
+        val rightZ = -sin(yaw)
+        val candidates = ArrayList<Pair<Float, RadarBlipHud>>(12)
+        for (i in 0 until MAX_ENEMIES) {
+            if (!eActive[i] || eDissolve[i] > 0f) continue
+            val dx = eX[i] - px
+            val dz = eZ[i] - pz
+            val dist = hypot(dx, dz)
+            if (dist < 0.4f) continue
+            val fwdDot = dx * fwdX + dz * fwdZ
+            val rightDot = dx * rightX + dz * rightZ
+            val relAngle = atan2(rightDot, fwdDot) // 0 = ahead, +PI/2 = right, PI = behind
+            val isPriority = eElite[i] != 0 || eKind[i] == EnemyKind.ARCHON.id
+            candidates.add(dist to RadarBlipHud(relAngle, (dist / maxRange).coerceIn(0.18f, 1f), isPriority))
+        }
+        if (candidates.isEmpty()) return emptyList()
+        candidates.sortBy { it.first }
+        return candidates.take(10).map { it.second }
+    }
+
+    fun buildSnapshot(
+        fpsEstimate: Int,
+        hdrActive: Boolean,
+        damageNumbers: List<DamageNumberHud> = emptyList(),
+        enemyMarkers: List<EnemyMarkerHud> = emptyList()
+    ): HudSnapshot {
         val bIdx = activeBossSlot
         val bValid = bIdx in 0 until MAX_ENEMIES && eActive[bIdx] && eDissolve[bIdx] <= 0f
         val cutDur = if (mode == GameMode.CUTSCENE_BOSS) BOSS_CUTSCENE_DURATION else INTRO_CUTSCENE_DURATION
@@ -1968,7 +2108,10 @@ class GameSimulation(
             activeSynergies = activeSynergies.toList(),
             codexKind = codexKind,
             fpsEstimate = fpsEstimate,
-            hdrActive = hdrActive
+            hdrActive = hdrActive,
+            damageNumbers = damageNumbers,
+            enemyMarkers = enemyMarkers,
+            radarBlips = computeRadarBlips()
         )
     }
 

@@ -153,7 +153,47 @@ enum class EnemyKind(
         980f, 2.25f, 2.6f, true,
         "Tytaniczna istota z płonącym okiem i wirującymi pierścieniami. W II fazie przywołuje burzę pocisków i sługi.",
         "Korzystaj z Pylonów, Idealnego Zrywu i parowania Dzwonem. Pokonanie daje +1 maks. tarczę i fontannę klejnotów."
-    )
+    );
+
+    val bestiaryThresholds: IntArray
+        get() = when (this) {
+            ARCHON -> intArrayOf(1, 3, 7)
+            CULTIST -> intArrayOf(10, 30, 70)
+            else -> intArrayOf(15, 45, 100)
+        }
+
+    fun bestiaryTierFor(kills: Int): Int {
+        val t = bestiaryThresholds
+        return when {
+            kills >= t[2] -> 3
+            kills >= t[1] -> 2
+            kills >= t[0] -> 1
+            else -> 0
+        }
+    }
+
+    fun bestiaryNextTargetFor(kills: Int): Int {
+        val t = bestiaryThresholds
+        return when {
+            kills < t[0] -> t[0]
+            kills < t[1] -> t[1]
+            kills < t[2] -> t[2]
+            else -> t[2]
+        }
+    }
+
+    fun bestiaryBonusLabel(tier: Int): String {
+        val lv = tier.coerceIn(0, 3)
+        val eff = if (lv == 0) 1 else lv
+        val prefix = if (lv == 0) "Próg I: " else ""
+        return when (this) {
+            SQUID -> "${prefix}+${eff * 5}% obr. przeciw latającym"
+            SPIDER -> "${prefix}+${String.format(java.util.Locale.US, "%.2f", eff * 0.35f)} j. okna Idealnego Zrywu, +${eff * 4}% ULT"
+            ORACLE -> "${prefix}+${eff * 5}% obr. krytycznych"
+            CULTIST -> "${prefix}−${String.format(java.util.Locale.US, "%.1f", eff * 0.6f)} s Dzwonu, +${eff * 6}% Odłamków"
+            ARCHON -> "${prefix}+${eff * 7}% obr. w bossów, +${eff * 12} Odłamków za Archona"
+        }
+    }
 }
 
 enum class EliteAffix(val label: String, val colorHex: Long) {
@@ -212,6 +252,8 @@ data class GameSettings(
     val aimAssist: Boolean = true,
     val threatArc: Boolean = true,
     val sensitivity: Float = 1.0f,
+    val gyroEnabled: Boolean = false,
+    val gyroSensitivity: Float = 1.0f,
     val cathedralVoices: Boolean = true,
     val sfxVolume: Float = 0.85f,
     val droneVolume: Float = 0.55f,
@@ -231,12 +273,41 @@ data class UserProfile(
     val bossesSlain: Int = 0,
     val metaRanks: Map<String, Int> = emptyMap(),
     val introSeen: Boolean = false,
-    val classMastery: Map<String, Int> = emptyMap()
+    val classMastery: Map<String, Int> = emptyMap(),
+    val bestiaryKills: Map<String, Int> = emptyMap()
 ) {
     fun metaRank(u: MetaUpgrade): Int = (metaRanks[u.name] ?: 0).coerceIn(0, u.maxRank)
     fun masteryXp(pc: PlayerClass): Int = classMastery[pc.name] ?: 0
     fun masteryLevel(pc: PlayerClass): Int = (1 + masteryXp(pc) / 120).coerceIn(1, 5)
+    fun bestiaryCount(k: EnemyKind): Int = bestiaryKills[k.name] ?: 0
+    fun bestiaryTier(k: EnemyKind): Int = k.bestiaryTierFor(bestiaryCount(k))
+    fun bestiaryNextTarget(k: EnemyKind): Int = k.bestiaryNextTargetFor(bestiaryCount(k))
 }
+
+data class DamageNumberHud(
+    val xNorm: Float,
+    val yNorm: Float,
+    val amount: Int,
+    val isCrit: Boolean,
+    val alpha: Float
+)
+
+data class EnemyMarkerHud(
+    val xNorm: Float,
+    val yNorm: Float,
+    val hpRatio: Float,
+    val isElite: Boolean,
+    val isBoss: Boolean,
+    val affixLabel: String,
+    val affixColorHex: Long,
+    val telegraphing: Boolean
+)
+
+data class RadarBlipHud(
+    val angleRad: Float,
+    val distNorm: Float,
+    val isPriority: Boolean
+)
 
 data class RunResult(
     val timeSec: Float,
@@ -253,7 +324,9 @@ data class RunResult(
     val ashShardsEarned: Int = 0,
     val perfectDashes: Int = 0,
     val parries: Int = 0,
-    val maxTempo: Float = 1f
+    val maxTempo: Float = 1f,
+    val killsByKind: Map<String, Int> = emptyMap(),
+    val newBestiaryTiers: List<String> = emptyList()
 )
 
 data class HudSnapshot(
@@ -302,5 +375,8 @@ data class HudSnapshot(
     val activeSynergies: List<String> = emptyList(),
     val codexKind: EnemyKind = EnemyKind.SQUID,
     val fpsEstimate: Int = 60,
-    val hdrActive: Boolean = false
+    val hdrActive: Boolean = false,
+    val damageNumbers: List<DamageNumberHud> = emptyList(),
+    val enemyMarkers: List<EnemyMarkerHud> = emptyList(),
+    val radarBlips: List<RadarBlipHud> = emptyList()
 )

@@ -54,6 +54,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -99,6 +101,26 @@ fun CombatHud(
 ) {
     var stickKnob by remember { mutableStateOf(Offset.Zero) }
     val cdMoveStick = stringResource(R.string.cd_move_stick)
+    val dmgFillPaint = remember {
+        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            textAlign = android.graphics.Paint.Align.CENTER
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+        }
+    }
+    val dmgStrokePaint = remember {
+        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            textAlign = android.graphics.Paint.Align.CENTER
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            style = android.graphics.Paint.Style.STROKE
+            color = android.graphics.Color.BLACK
+        }
+    }
+    val labelPaint = remember {
+        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            textAlign = android.graphics.Paint.Align.CENTER
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+        }
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         // Full-screen look pad behind controls
@@ -116,10 +138,12 @@ fun CombatHud(
                 }
         )
 
-        // Blood Ember reticle, hitmarker & rear threat arc
+        // Blood Ember reticle, compass-radar, projected elite HP bars, telegraph sigils & floating damage numbers
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val cx = size.width * 0.5f
-            val cy = size.height * 0.5f
+            val w = size.width
+            val h = size.height
+            val cx = w * 0.5f
+            val cy = h * 0.5f
             val pulse = 1f + snap.bloodEmber * 0.42f
             val gap = 9.dp.toPx() * pulse
             val arm = 7.dp.toPx()
@@ -144,6 +168,32 @@ fun CombatHud(
             drawLine(crossColor, Offset(cx, cy + gap), Offset(cx, cy + gap + arm), strokeWidth = sw, cap = StrokeCap.Round)
             drawCircle(crossColor, radius = 1.7.dp.toPx(), center = Offset(cx, cy))
 
+            // Subtle radial compass-radar ticks around the crosshair
+            if (snap.radarBlips.isNotEmpty()) {
+                val rBase = min(w, h) * 0.135f
+                drawCircle(
+                    color = BoneText.copy(alpha = 0.14f),
+                    radius = rBase,
+                    center = Offset(cx, cy),
+                    style = Stroke(width = 1.dp.toPx())
+                )
+                for (blip in snap.radarBlips) {
+                    // angleRad = 0 is directly ahead (top = -PI/2 on screen)
+                    val a = blip.angleRad - (PI.toFloat() * 0.5f)
+                    val cosA = cos(a)
+                    val sinA = sin(a)
+                    val proximity = 1f - blip.distNorm
+                    val tickLen = if (blip.isPriority) (8.dp.toPx() + proximity * 4.dp.toPx()) else (4.5.dp.toPx() + proximity * 2.5.dp.toPx())
+                    val tickW = if (blip.isPriority) 3.0.dp.toPx() else 2.0.dp.toPx()
+                    val alpha = (0.45f + proximity * 0.5f).coerceIn(0.35f, 0.95f)
+                    val tickCol = if (blip.isPriority) ThreatCrimson.copy(alpha = alpha) else EmberGold.copy(alpha = alpha * 0.85f)
+                    val p0 = Offset(cx + cosA * rBase, cy + sinA * rBase)
+                    val p1 = Offset(cx + cosA * (rBase + tickLen), cy + sinA * (rBase + tickLen))
+                    drawLine(shadowCol, p0, p1, strokeWidth = tickW + 2f, cap = StrokeCap.Round)
+                    drawLine(tickCol, p0, p1, strokeWidth = tickW, cap = StrokeCap.Round)
+                }
+            }
+
             if (snap.hitMarker > 0.05f) {
                 val hmCol = ThreatCrimson.copy(alpha = snap.hitMarker)
                 val d = 6.dp.toPx()
@@ -155,7 +205,7 @@ fun CombatHud(
             }
 
             if (snap.threatArcStrength > 0.08f) {
-                val arcR = min(size.width, size.height) * 0.21f
+                val arcR = min(w, h) * 0.21f
                 val angleDeg = (snap.threatArcAngleRad * 180f / PI.toFloat()) - 90f
                 drawArc(
                     color = ThreatCrimson.copy(alpha = snap.threatArcStrength * 0.88f),
@@ -166,6 +216,65 @@ fun CombatHud(
                     size = Size(arcR * 2f, arcR * 2f),
                     style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round)
                 )
+            }
+
+            val nativeCanvas = drawContext.canvas.nativeCanvas
+
+            // Projected Elite HP bars & pulsing attack telegraph sigils
+            if (snap.enemyMarkers.isNotEmpty()) {
+                val barW = 58.dp.toPx()
+                val barH = 5.5.dp.toPx()
+                val sigilPulse = 0.72f + 0.28f * sin(snap.timeSec * 20f)
+                for (m in snap.enemyMarkers) {
+                    val mx = m.xNorm * w
+                    val my = m.yNorm * h
+                    if (mx < -40f || mx > w + 40f || my < -40f || my > h + 40f) continue
+                    if (m.isElite) {
+                        val left = mx - barW * 0.5f
+                        val top = my - barH * 0.5f
+                        val affixCol = if (m.affixColorHex != 0L) Color(m.affixColorHex) else ThreatCrimson
+                        drawRect(HudObsidianDark, topLeft = Offset(left - 1.dp.toPx(), top - 1.dp.toPx()), size = Size(barW + 2.dp.toPx(), barH + 2.dp.toPx()))
+                        drawRect(ThreatCrimson, topLeft = Offset(left, top), size = Size(barW * m.hpRatio.coerceIn(0f, 1f), barH))
+                        drawRect(affixCol.copy(alpha = 0.88f), topLeft = Offset(left - 1.dp.toPx(), top - 1.dp.toPx()), size = Size(barW + 2.dp.toPx(), barH + 2.dp.toPx()), style = Stroke(width = 1.dp.toPx()))
+                        if (m.affixLabel.isNotEmpty()) {
+                            labelPaint.textSize = 9.5.dp.toPx()
+                            labelPaint.color = android.graphics.Color.BLACK
+                            nativeCanvas.drawText(m.affixLabel.uppercase(), mx + 1f, top - 3.dp.toPx() + 1f, labelPaint)
+                            labelPaint.color = affixCol.toArgb()
+                            nativeCanvas.drawText(m.affixLabel.uppercase(), mx, top - 3.dp.toPx(), labelPaint)
+                        }
+                    }
+                    if (m.telegraphing) {
+                        val sy = if (m.isElite) my - 19.dp.toPx() else my - 8.dp.toPx()
+                        val sr = 9.dp.toPx() * sigilPulse
+                        drawCircle(Color.Black.copy(alpha = 0.72f), radius = sr + 1.5.dp.toPx(), center = Offset(mx, sy))
+                        drawCircle(ThreatCrimson.copy(alpha = 0.92f), radius = sr, center = Offset(mx, sy), style = Stroke(width = 2.dp.toPx()))
+                        labelPaint.textSize = 11.5.dp.toPx()
+                        labelPaint.color = EmberGold.toArgb()
+                        nativeCanvas.drawText("!", mx, sy + 4.dp.toPx(), labelPaint)
+                    }
+                }
+            }
+
+            // Projected 3D floating damage & crit numbers
+            if (snap.damageNumbers.isNotEmpty()) {
+                for (dn in snap.damageNumbers) {
+                    val dx = dn.xNorm * w
+                    val dy = dn.yNorm * h
+                    if (dx < -40f || dx > w + 40f || dy < -40f || dy > h + 40f) continue
+                    val text = if (dn.isCrit) "${dn.amount}!" else "${dn.amount}"
+                    val tSize = if (dn.isCrit) 19.dp.toPx() else 13.5.dp.toPx()
+                    val alphaInt = (dn.alpha.coerceIn(0f, 1f) * 255f).toInt()
+                    val baseCol = if (dn.isCrit) EmberGold else BoneText
+                    dmgStrokePaint.textSize = tSize
+                    dmgStrokePaint.strokeWidth = if (dn.isCrit) 4.5f else 3.2f
+                    dmgStrokePaint.alpha = alphaInt
+                    dmgFillPaint.textSize = tSize
+                    dmgFillPaint.color = baseCol.toArgb()
+                    dmgFillPaint.alpha = alphaInt
+                    nativeCanvas.drawText(text, dx, dy, dmgStrokePaint)
+                    nativeCanvas.drawText(text, dx, dy, dmgFillPaint)
+                }
             }
         }
 
