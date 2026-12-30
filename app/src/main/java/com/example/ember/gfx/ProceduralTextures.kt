@@ -1,0 +1,257 @@
+package com.example.ember.gfx
+
+import android.opengl.GLES30
+import java.nio.ByteBuffer
+import kotlin.math.cos
+import kotlin.math.floor
+import kotlin.math.min
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+data class PbrTextureSet(
+    val basaltAlbedo: Int,
+    val basaltNormalHeight: Int,
+    val basaltRoughness: Int,
+    val bronzeAlbedo: Int,
+    val bronzeNormalHeight: Int,
+    val detailNormal: Int
+) {
+    fun release() {
+        val ids = intArrayOf(
+            basaltAlbedo, basaltNormalHeight, basaltRoughness,
+            bronzeAlbedo, bronzeNormalHeight, detailNormal
+        )
+        GLES30.glDeleteTextures(ids.size, ids, 0)
+    }
+}
+
+object ProceduralTextures {
+
+    private const val GL_TEXTURE_MAX_ANISOTROPY_EXT = 0x84FE
+    private const val GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT = 0x84FF
+
+    fun bakeAll(size: Int, anisoTarget: Float): PbrTextureSet {
+        val clampedSize = size.coerceIn(128, 1024)
+        val hasAniso = GLES30.glGetString(GLES30.GL_EXTENSIONS)
+            ?.contains("GL_EXT_texture_filter_anisotropic") == true
+        val maxAniso = if (hasAniso) {
+            val out = FloatArray(1)
+            GLES30.glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, out, 0)
+            min(anisoTarget, out[0].coerceAtLeast(1f))
+        } else 1f
+
+        val basaltHeight = FloatArray(clampedSize * clampedSize)
+        val basaltAlbedoBytes = ByteArray(clampedSize * clampedSize * 4)
+        val basaltRoughBytes = ByteArray(clampedSize * clampedSize * 4)
+
+        val bronzeHeight = FloatArray(clampedSize * clampedSize)
+        val bronzeAlbedoBytes = ByteArray(clampedSize * clampedSize * 4)
+
+        val detailSize = (clampedSize / 2).coerceIn(128, 512)
+        val detailHeight = FloatArray(detailSize * detailSize)
+
+        for (y in 0 until clampedSize) {
+            val v = y.toFloat() / clampedSize
+            for (x in 0 until clampedSize) {
+                val u = x.toFloat() / clampedSize
+                val idx = y * clampedSize + x
+
+                // Tileable multi-octave stone + Voronoi fracture cracks
+                val n1 = tileableFbm(u, v, 6f, 4)
+                val crackDist = tileableVoronoiEdge(u, v, 5f)
+                val crackMask = (1f - (crackDist / 0.14f).coerceIn(0f, 1f))
+                val fine = tileableFbm(u, v, 18f, 3)
+
+                // Wet basalt slab height: cracks dip deeply for parallax occlusion
+                val h = (0.58f + n1 * 0.24f + fine * 0.08f - crackMask * 0.62f).coerceIn(0f, 1f)
+                basaltHeight[idx] = h
+
+                // Cool obsidian-basalt albedo with subtle warm mineral flecks
+                val slabTint = 0.085f + n1 * 0.075f - crackMask * 0.055f
+                val mineral = ((fine - 0.55f).coerceAtLeast(0f)) * 0.08f
+                val r = ((slabTint + mineral * 0.9f) * 255f).toInt().coerceIn(8, 255)
+                val g = ((slabTint * 1.03f + mineral * 0.72f) * 255f).toInt().coerceIn(10, 255)
+                val b = ((slabTint * 1.18f + mineral * 0.5f) * 255f).toInt().coerceIn(14, 255)
+                val o = idx * 4
+                basaltAlbedoBytes[o] = r.toByte()
+                basaltAlbedoBytes[o + 1] = g.toByte()
+                basaltAlbedoBytes[o + 2] = b.toByte()
+                basaltAlbedoBytes[o + 3] = 255.toByte()
+
+                // Puddle wet roughness: low roughness in puddles, rougher on ridges
+                val puddle = tileableFbm(u + 0.31f, v + 0.17f, 3f, 3)
+                val rough = if (puddle > 0.52f && crackMask < 0.25f) {
+                    (0.14f + (1f - puddle) * 0.22f)
+                } else {
+                    (0.46f + fine * 0.28f + crackMask * 0.18f)
+                }.coerceIn(0.1f, 0.95f)
+                val rb = (rough * 255f).toInt().toByte()
+                basaltRoughBytes[o] = rb
+                basaltRoughBytes[o + 1] = (if (crackMask > 0.55f) 255 else 0).toByte() // ember crack mask
+                basaltRoughBytes[o + 2] = ((1f - crackMask) * 255f).toInt().toByte() // AO
+                basaltRoughBytes[o + 3] = 255.toByte()
+
+                // Patinated brutalist bronze plates with rivets
+                val plateU = (u * 4f) % 1f
+                val plateV = (v * 4f) % 1f
+                val edgeDist = min(min(plateU, 1f - plateU), min(plateV, 1f - plateV))
+                val seam = if (edgeDist < 0.04f) 1f - edgeDist / 0.04f else 0f
+                val rx = min(absDist(plateU, 0.12f), absDist(plateU, 0.88f))
+                val ry = min(absDist(plateV, 0.12f), absDist(plateV, 0.88f))
+                val rivet = if (sqrt(rx * rx + ry * ry) < 0.045f) 0.22f else 0f
+                val wear = tileableFbm(u + 0.11f, v + 0.57f, 10f, 3)
+                val patina = ((wear - 0.56f).coerceAtLeast(0f) * 2.2f + seam * 0.5f).coerceIn(0f, 1f)
+
+                bronzeHeight[idx] = (0.6f + wear * 0.18f + rivet - seam * 0.45f).coerceIn(0f, 1f)
+                val br = (0.34f * (1f - patina) + 0.14f * patina + wear * 0.12f).coerceIn(0f, 1f)
+                val bg = (0.24f * (1f - patina) + 0.27f * patina + wear * 0.08f).coerceIn(0f, 1f)
+                val bb = (0.16f * (1f - patina) + 0.25f * patina + wear * 0.05f).coerceIn(0f, 1f)
+                bronzeAlbedoBytes[o] = (br * 255f).toInt().toByte()
+                bronzeAlbedoBytes[o + 1] = (bg * 255f).toInt().toByte()
+                bronzeAlbedoBytes[o + 2] = (bb * 255f).toInt().toByte()
+                bronzeAlbedoBytes[o + 3] = (255f * (0.28f + wear * 0.35f)).toInt().toByte() // roughness in A
+            }
+        }
+
+        // High-frequency micro-detail normal heightfield (sharp up close!)
+        for (y in 0 until detailSize) {
+            val v = y.toFloat() / detailSize
+            for (x in 0 until detailSize) {
+                val u = x.toFloat() / detailSize
+                val g1 = tileableFbm(u, v, 14f, 3)
+                val g2 = tileableVoronoiEdge(u + 0.4f, v + 0.2f, 11f)
+                detailHeight[y * detailSize + x] = (g1 * 0.72f + g2 * 0.28f).coerceIn(0f, 1f)
+            }
+        }
+
+        val basaltNormalBytes = buildNormalHeightBytes(basaltHeight, clampedSize, 3.6f)
+        val bronzeNormalBytes = buildNormalHeightBytes(bronzeHeight, clampedSize, 2.8f)
+        val detailNormalBytes = buildNormalHeightBytes(detailHeight, detailSize, 4.2f)
+
+        return PbrTextureSet(
+            basaltAlbedo = uploadRgba(basaltAlbedoBytes, clampedSize, hasAniso, maxAniso),
+            basaltNormalHeight = uploadRgba(basaltNormalBytes, clampedSize, hasAniso, maxAniso),
+            basaltRoughness = uploadRgba(basaltRoughBytes, clampedSize, hasAniso, maxAniso),
+            bronzeAlbedo = uploadRgba(bronzeAlbedoBytes, clampedSize, hasAniso, maxAniso),
+            bronzeNormalHeight = uploadRgba(bronzeNormalBytes, clampedSize, hasAniso, maxAniso),
+            detailNormal = uploadRgba(detailNormalBytes, detailSize, hasAniso, maxAniso)
+        )
+    }
+
+    private fun buildNormalHeightBytes(height: FloatArray, size: Int, strength: Float): ByteArray {
+        val out = ByteArray(size * size * 4)
+        for (y in 0 until size) {
+            val ym = (y - 1 + size) % size
+            val yp = (y + 1) % size
+            for (x in 0 until size) {
+                val xm = (x - 1 + size) % size
+                val xp = (x + 1) % size
+                val dx = (height[y * size + xp] - height[y * size + xm]) * strength
+                val dy = (height[yp * size + x] - height[ym * size + x]) * strength
+                var nx = -dx
+                var ny = -dy
+                var nz = 1f
+                val len = sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(0.0001f)
+                nx /= len; ny /= len; nz /= len
+                val o = (y * size + x) * 4
+                out[o] = ((nx * 0.5f + 0.5f) * 255f).toInt().coerceIn(0, 255).toByte()
+                out[o + 1] = ((ny * 0.5f + 0.5f) * 255f).toInt().coerceIn(0, 255).toByte()
+                out[o + 2] = ((nz * 0.5f + 0.5f) * 255f).toInt().coerceIn(0, 255).toByte()
+                out[o + 3] = (height[y * size + x] * 255f).toInt().coerceIn(0, 255).toByte()
+            }
+        }
+        return out
+    }
+
+    private fun uploadRgba(bytes: ByteArray, size: Int, hasAniso: Boolean, maxAniso: Float): Int {
+        val ids = IntArray(1)
+        GLES30.glGenTextures(1, ids, 0)
+        val texId = ids[0]
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texId)
+        val buf = ByteBuffer.allocateDirect(bytes.size).apply { put(bytes); position(0) }
+        GLES30.glTexImage2D(
+            GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA8,
+            size, size, 0, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, buf
+        )
+        GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR_MIPMAP_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_REPEAT)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_REPEAT)
+        if (hasAniso && maxAniso > 1f) {
+            GLES30.glTexParameterf(GLES30.GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, maxAniso)
+        }
+        return texId
+    }
+
+    private fun absDist(a: Float, b: Float): Float = kotlin.math.abs(a - b)
+
+    private fun tileableFbm(u: Float, v: Float, baseFreq: Float, octaves: Int): Float {
+        var sum = 0f
+        var amp = 0.5f
+        var norm = 0f
+        var freq = baseFreq
+        for (o in 0 until octaves) {
+            sum += tileableValueNoise(u * freq, v * freq, freq.toInt().coerceAtLeast(1)) * amp
+            norm += amp
+            amp *= 0.5f
+            freq *= 2f
+        }
+        return sum / norm
+    }
+
+    private fun tileableValueNoise(x: Float, y: Float, period: Int): Float {
+        val xi = floor(x).toInt()
+        val yi = floor(y).toInt()
+        val xf = x - xi
+        val yf = y - yi
+        val sx = xf * xf * (3f - 2f * xf)
+        val sy = yf * yf * (3f - 2f * yf)
+        val x0 = ((xi % period) + period) % period
+        val x1 = (x0 + 1) % period
+        val y0 = ((yi % period) + period) % period
+        val y1 = (y0 + 1) % period
+        val n00 = hash2(x0, y0)
+        val n10 = hash2(x1, y0)
+        val n01 = hash2(x0, y1)
+        val n11 = hash2(x1, y1)
+        val nx0 = n00 + (n10 - n00) * sx
+        val nx1 = n01 + (n11 - n01) * sx
+        return nx0 + (nx1 - nx0) * sy
+    }
+
+    private fun tileableVoronoiEdge(u: Float, v: Float, freq: Float): Float {
+        val period = freq.toInt().coerceAtLeast(1)
+        val x = u * freq
+        val y = v * freq
+        val xi = floor(x).toInt()
+        val yi = floor(y).toInt()
+        var f1 = 10f
+        var f2 = 10f
+        for (oy in -1..1) {
+            for (ox in -1..1) {
+                val cx = ((xi + ox) % period + period) % period
+                val cy = ((yi + oy) % period + period) % period
+                val px = xi + ox + 0.15f + 0.7f * hash2(cx, cy)
+                val py = yi + oy + 0.15f + 0.7f * hash2(cx + 37, cy + 73)
+                val dx = px - x
+                val dy = py - y
+                val d = sqrt(dx * dx + dy * dy)
+                if (d < f1) {
+                    f2 = f1
+                    f1 = d
+                } else if (d < f2) {
+                    f2 = d
+                }
+            }
+        }
+        return (f2 - f1).coerceIn(0f, 1f)
+    }
+
+    private fun hash2(x: Int, y: Int): Float {
+        var n = x * 374761393 + y * 668265263
+        n = (n xor (n shr 13)) * 1274126177
+        n = n xor (n shr 16)
+        return (n and 0x7FFFFFFF).toFloat() / 0x7FFFFFFFL.toFloat()
+    }
+}

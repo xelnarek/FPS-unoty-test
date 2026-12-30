@@ -1,0 +1,425 @@
+package com.example.ember.gfx
+
+import android.opengl.GLES30
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.FloatBuffer
+import java.nio.IntBuffer
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+class MeshBuffer(vertices: FloatArray, indices: IntArray) {
+    val vao: Int
+    val vbo: Int
+    val ebo: Int
+    val indexCount = indices.size
+
+    init {
+        val vaoArr = IntArray(1)
+        val bufArr = IntArray(2)
+        GLES30.glGenVertexArrays(1, vaoArr, 0)
+        GLES30.glGenBuffers(2, bufArr, 0)
+        vao = vaoArr[0]
+        vbo = bufArr[0]
+        ebo = bufArr[1]
+
+        val vBuf: FloatBuffer = ByteBuffer.allocateDirect(vertices.size * 4)
+            .order(ByteOrder.nativeOrder()).asFloatBuffer().apply { put(vertices); position(0) }
+        val iBuf: IntBuffer = ByteBuffer.allocateDirect(indices.size * 4)
+            .order(ByteOrder.nativeOrder()).asIntBuffer().apply { put(indices); position(0) }
+
+        GLES30.glBindVertexArray(vao)
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vbo)
+        GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, vertices.size * 4, vBuf, GLES30.GL_STATIC_DRAW)
+
+        GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, ebo)
+        GLES30.glBufferData(GLES30.GL_ELEMENT_ARRAY_BUFFER, indices.size * 4, iBuf, GLES30.GL_STATIC_DRAW)
+
+        val stride = 8 * 4 // pos(3) + normal(3) + uv(2)
+        GLES30.glEnableVertexAttribArray(0)
+        GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, stride, 0)
+        GLES30.glEnableVertexAttribArray(1)
+        GLES30.glVertexAttribPointer(1, 3, GLES30.GL_FLOAT, false, stride, 3 * 4)
+        GLES30.glEnableVertexAttribArray(2)
+        GLES30.glVertexAttribPointer(2, 2, GLES30.GL_FLOAT, false, stride, 6 * 4)
+
+        GLES30.glBindVertexArray(0)
+    }
+
+    fun draw() {
+        GLES30.glBindVertexArray(vao)
+        GLES30.glDrawElements(GLES30.GL_TRIANGLES, indexCount, GLES30.GL_UNSIGNED_INT, 0)
+    }
+
+    fun release() {
+        GLES30.glDeleteBuffers(2, intArrayOf(vbo, ebo), 0)
+        GLES30.glDeleteVertexArrays(1, intArrayOf(vao), 0)
+    }
+}
+
+class MeshLibrary {
+    val arenaFloor = ProceduralMeshes.arenaDisc(radius = 25.4f, segments = 64)
+    val column = ProceduralMeshes.brutalistColumn(height = 18f, baseR = 1.45f, sides = 8)
+    val obelisk = ProceduralMeshes.obelisk(height = 38f, width = 3.2f)
+    val cathedralArch = ProceduralMeshes.cathedralArch(span = 46f, height = 22f, thickness = 1.15f)
+    val banner = ProceduralMeshes.banner(width = 1.9f, height = 7.2f, segY = 12)
+    val bell = ProceduralMeshes.cathedralBell(height = 4.2f, radius = 2.15f)
+    val squid = ProceduralMeshes.enemySquid()
+    val spider = ProceduralMeshes.enemySpider()
+    val oracle = ProceduralMeshes.enemyOracle()
+    val weapon = ProceduralMeshes.fppWeapon()
+    val gem = ProceduralMeshes.octahedron(0.32f, 0.56f)
+    val sphere = ProceduralMeshes.sphere(1.0f, 12, 16)
+    val lightShaft = ProceduralMeshes.coneOpen(topR = 1.1f, botR = 6.2f, height = 24f, seg = 18)
+    val pedestal = ProceduralMeshes.pedestal()
+    val fullscreenQuad = ProceduralMeshes.fullscreenQuad()
+
+    fun release() {
+        listOf(
+            arenaFloor, column, obelisk, cathedralArch, banner, bell,
+            squid, spider, oracle, weapon, gem, sphere, lightShaft, pedestal, fullscreenQuad
+        ).forEach { it.release() }
+    }
+}
+
+private class MeshBuilder {
+    private val verts = ArrayList<Float>(1024)
+    private val inds = ArrayList<Int>(1536)
+
+    fun vert(x: Float, y: Float, z: Float, nx: Float, ny: Float, nz: Float, u: Float, v: Float): Int {
+        val len = sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(0.0001f)
+        val idx = verts.size / 8
+        verts.add(x); verts.add(y); verts.add(z)
+        verts.add(nx / len); verts.add(ny / len); verts.add(nz / len)
+        verts.add(u); verts.add(v)
+        return idx
+    }
+
+    fun tri(a: Int, b: Int, c: Int) {
+        inds.add(a); inds.add(b); inds.add(c)
+    }
+
+    fun quad(a: Int, b: Int, c: Int, d: Int) {
+        tri(a, b, c); tri(a, c, d)
+    }
+
+    fun addBox(cx: Float, cy: Float, cz: Float, sx: Float, sy: Float, sz: Float) {
+        val hx = sx * 0.5f; val hy = sy * 0.5f; val hz = sz * 0.5f
+        val faces = arrayOf(
+            floatArrayOf(0f, 0f, 1f, -hx, -hy, hz, hx, -hy, hz, hx, hy, hz, -hx, hy, hz),
+            floatArrayOf(0f, 0f, -1f, hx, -hy, -hz, -hx, -hy, -hz, -hx, hy, -hz, hx, hy, -hz),
+            floatArrayOf(1f, 0f, 0f, hx, -hy, hz, hx, -hy, -hz, hx, hy, -hz, hx, hy, hz),
+            floatArrayOf(-1f, 0f, 0f, -hx, -hy, -hz, -hx, -hy, hz, -hx, hy, hz, -hx, hy, -hz),
+            floatArrayOf(0f, 1f, 0f, -hx, hy, hz, hx, hy, hz, hx, hy, -hz, -hx, hy, -hz),
+            floatArrayOf(0f, -1f, 0f, -hx, -hy, -hz, hx, -hy, -hz, hx, -hy, hz, -hx, -hy, hz)
+        )
+        for (f in faces) {
+            val a = vert(cx + f[3], cy + f[4], cz + f[5], f[0], f[1], f[2], 0f, 0f)
+            val b = vert(cx + f[6], cy + f[7], cz + f[8], f[0], f[1], f[2], 1f, 0f)
+            val c = vert(cx + f[9], cy + f[10], cz + f[11], f[0], f[1], f[2], 1f, 1f)
+            val d = vert(cx + f[12], cy + f[13], cz + f[14], f[0], f[1], f[2], 0f, 1f)
+            quad(a, b, c, d)
+        }
+    }
+
+    fun addLathe(
+        radii: FloatArray,
+        heights: FloatArray,
+        sides: Int,
+        cx: Float = 0f,
+        cy: Float = 0f,
+        cz: Float = 0f
+    ) {
+        val rings = radii.size
+        val base = ArrayList<Int>(rings * (sides + 1))
+        for (r in 0 until rings) {
+            val rad = radii[r]
+            val y = cy + heights[r]
+            val v = r.toFloat() / (rings - 1).coerceAtLeast(1)
+            val prevR = if (r > 0) radii[r - 1] else rad
+            val nextR = if (r < rings - 1) radii[r + 1] else rad
+            val prevH = if (r > 0) heights[r - 1] else heights[r] - 0.1f
+            val nextH = if (r < rings - 1) heights[r + 1] else heights[r] + 0.1f
+            val dr = nextR - prevR
+            val dh = nextH - prevH
+            for (s in 0..sides) {
+                val a = (s.toFloat() / sides) * (PI * 2.0).toFloat()
+                val ca = cos(a); val sa = sin(a)
+                val nx = ca * dh
+                val ny = -dr
+                val nz = sa * dh
+                base.add(vert(cx + ca * rad, y, cz + sa * rad, nx, ny, nz, s.toFloat() / sides, v))
+            }
+        }
+        val row = sides + 1
+        for (r in 0 until rings - 1) {
+            for (s in 0 until sides) {
+                val a = base[r * row + s]
+                val b = base[r * row + s + 1]
+                val c = base[(r + 1) * row + s + 1]
+                val d = base[(r + 1) * row + s]
+                quad(a, d, c, b)
+            }
+        }
+    }
+
+    fun addTaperedSpike(
+        x0: Float, y0: Float, z0: Float,
+        x1: Float, y1: Float, z1: Float,
+        r0: Float, r1: Float, sides: Int = 5
+    ) {
+        val dx = x1 - x0; val dy = y1 - y0; val dz = z1 - z0
+        val len = sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(0.001f)
+        val ux = dx / len; val uy = dy / len; val uz = dz / len
+        val refX = if (kotlin.math.abs(uy) < 0.9f) 0f else 1f
+        val refY = if (kotlin.math.abs(uy) < 0.9f) 1f else 0f
+        val refZ = 0f
+        var tx = uy * refZ - uz * refY
+        var ty = uz * refX - ux * refZ
+        var tz = ux * refY - uy * refX
+        val tLen = sqrt(tx * tx + ty * ty + tz * tz).coerceAtLeast(0.001f)
+        tx /= tLen; ty /= tLen; tz /= tLen
+        val bx = uy * tz - uz * ty
+        val by = uz * tx - ux * tz
+        val bz = ux * ty - uy * tx
+
+        val ring0 = IntArray(sides + 1)
+        val ring1 = IntArray(sides + 1)
+        for (s in 0..sides) {
+            val a = (s.toFloat() / sides) * (PI * 2.0).toFloat()
+            val ca = cos(a); val sa = sin(a)
+            val nx = tx * ca + bx * sa
+            val ny = ty * ca + by * sa
+            val nz = tz * ca + bz * sa
+            ring0[s] = vert(x0 + nx * r0, y0 + ny * r0, z0 + nz * r0, nx, ny, nz, s.toFloat() / sides, 0f)
+            ring1[s] = vert(x1 + nx * r1, y1 + ny * r1, z1 + nz * r1, nx, ny, nz, s.toFloat() / sides, 1f)
+        }
+        for (s in 0 until sides) {
+            quad(ring0[s], ring0[s + 1], ring1[s + 1], ring1[s])
+        }
+    }
+
+    fun build(): MeshBuffer = MeshBuffer(verts.toFloatArray(), inds.toIntArray())
+}
+
+object ProceduralMeshes {
+
+    fun arenaDisc(radius: Float, segments: Int): MeshBuffer {
+        val mb = MeshBuilder()
+        val center = mb.vert(0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f)
+        val ring = IntArray(segments + 1)
+        val outer = IntArray(segments + 1)
+        val skirt = IntArray(segments + 1)
+        for (i in 0..segments) {
+            val a = (i.toFloat() / segments) * (PI * 2.0).toFloat()
+            val ca = cos(a); val sa = sin(a)
+            val px = ca * radius
+            val pz = sa * radius
+            ring[i] = mb.vert(px, 0f, pz, 0f, 1f, 0f, px * 0.18f, pz * 0.18f)
+            outer[i] = mb.vert(px, 0f, pz, ca, 0.25f, sa, i.toFloat() / segments * 8f, 0f)
+            skirt[i] = mb.vert(px * 0.94f, -3.5f, pz * 0.94f, ca, -0.35f, sa, i.toFloat() / segments * 8f, 1f)
+        }
+        for (i in 0 until segments) {
+            mb.tri(center, ring[i + 1], ring[i])
+            mb.quad(outer[i], outer[i + 1], skirt[i + 1], skirt[i])
+        }
+        return mb.build()
+    }
+
+    fun brutalistColumn(height: Float, baseR: Float, sides: Int): MeshBuffer {
+        val mb = MeshBuilder()
+        val radii = floatArrayOf(baseR * 1.38f, baseR * 1.35f, baseR * 0.92f, baseR * 0.85f, baseR * 1.25f, baseR * 1.3f, 0.05f)
+        val heights = floatArrayOf(0f, 1.4f, 2.2f, height - 2.6f, height - 1.5f, height, height)
+        mb.addLathe(radii, heights, sides)
+        return mb.build()
+    }
+
+    fun obelisk(height: Float, width: Float): MeshBuffer {
+        val mb = MeshBuilder()
+        mb.addLathe(
+            floatArrayOf(width * 1.15f, width * 0.82f, width * 0.56f, 0.05f),
+            floatArrayOf(-12f, 2f, height - 8f, height),
+            4
+        )
+        return mb.build()
+    }
+
+    fun cathedralArch(span: Float, height: Float, thickness: Float): MeshBuffer {
+        val mb = MeshBuilder()
+        val segs = 14
+        var px = -span * 0.5f
+        var py = 0f
+        for (i in 1..segs) {
+            val t = i.toFloat() / segs
+            val x = -span * 0.5f + span * t
+            val y = height * sin(t * PI.toFloat()).let { s -> s * 0.88f + s * s * 0.12f }
+            mb.addTaperedSpike(px, py, 0f, x, y, 0f, thickness, thickness, 6)
+            px = x; py = y
+        }
+        return mb.build()
+    }
+
+    fun banner(width: Float, height: Float, segY: Int): MeshBuffer {
+        val mb = MeshBuilder()
+        val hw = width * 0.5f
+        val rows = ArrayList<Int>((segY + 1) * 2)
+        for (r in 0..segY) {
+            val v = r.toFloat() / segY
+            val taper = if (r == segY) 0.1f else (1f - v * 0.22f)
+            val y = -v * height
+            rows.add(mb.vert(-hw * taper, y, 0f, 0f, 0f, 1f, 0f, v))
+            rows.add(mb.vert(hw * taper, y, 0f, 0f, 0f, 1f, 1f, v))
+        }
+        for (r in 0 until segY) {
+            val a = rows[r * 2]
+            val b = rows[r * 2 + 1]
+            val c = rows[(r + 1) * 2 + 1]
+            val d = rows[(r + 1) * 2]
+            mb.quad(a, d, c, b)
+            mb.quad(a, b, c, d) // double sided
+        }
+        return mb.build()
+    }
+
+    fun cathedralBell(height: Float, radius: Float): MeshBuffer {
+        val mb = MeshBuilder()
+        mb.addLathe(
+            floatArrayOf(0.08f, radius * 0.34f, radius * 0.52f, radius * 0.66f, radius * 0.92f, radius * 1.15f, radius * 1.0f),
+            floatArrayOf(height, height * 0.9f, height * 0.68f, height * 0.42f, height * 0.16f, 0f, -0.15f),
+            16
+        )
+        return mb.build()
+    }
+
+    fun enemySquid(): MeshBuffer {
+        val mb = MeshBuilder()
+        // Sculpted armored mantle head
+        mb.addLathe(
+            floatArrayOf(0.04f, 0.46f, 0.86f, 0.78f, 0.45f, 0.52f, 0.18f),
+            floatArrayOf(1.55f, 1.25f, 0.75f, 0.3f, 0.05f, -0.18f, -0.3f),
+            10
+        )
+        // Dorsal crest horns
+        mb.addTaperedSpike(0f, 0.9f, -0.1f, 0f, 1.85f, -0.75f, 0.18f, 0.02f, 4)
+        // 6 swept menacing tentacles
+        for (i in 0 until 6) {
+            val a = (i.toFloat() / 6f) * (PI * 2.0).toFloat()
+            val ca = cos(a); val sa = sin(a)
+            val mx = ca * 0.72f; val mz = sa * 0.72f
+            mb.addTaperedSpike(ca * 0.38f, 0.05f, sa * 0.38f, mx, -0.65f, mz, 0.14f, 0.09f, 5)
+            mb.addTaperedSpike(mx, -0.65f, mz, ca * 0.46f, -1.45f, sa * 0.46f, 0.09f, 0.02f, 5)
+        }
+        return mb.build()
+    }
+
+    fun enemySpider(): MeshBuffer {
+        val mb = MeshBuilder()
+        // Brutalist carapace body
+        mb.addBox(0f, 0.25f, 0f, 1.05f, 0.55f, 1.35f)
+        mb.addTaperedSpike(0f, 0.5f, 0.2f, 0f, 1.05f, -0.35f, 0.34f, 0.04f, 4)
+        mb.addTaperedSpike(0f, 0.25f, 0.55f, 0f, 0.18f, 1.15f, 0.22f, 0.03f, 4)
+        // 6 angular jointed legs
+        for (side in -1..1 step 2) {
+            for (k in -1..1) {
+                val zOff = k * 0.44f
+                val kneeX = side * 1.12f
+                val kneeY = 0.72f
+                val kneeZ = zOff * 1.2f
+                val footX = side * 1.55f
+                val footZ = zOff * 1.55f
+                mb.addTaperedSpike(side * 0.45f, 0.25f, zOff, kneeX, kneeY, kneeZ, 0.12f, 0.08f, 4)
+                mb.addTaperedSpike(kneeX, kneeY, kneeZ, footX, -0.75f, footZ, 0.08f, 0.025f, 4)
+            }
+        }
+        return mb.build()
+    }
+
+    fun enemyOracle(): MeshBuffer {
+        val mb = MeshBuilder()
+        // Split floating obsidian diamond spires flanking central eye core
+        for (side in -1..1 step 2) {
+            mb.addTaperedSpike(side * 0.85f, -0.1f, 0f, side * 1.15f, 1.45f, 0f, 0.36f, 0.04f, 4)
+            mb.addTaperedSpike(side * 0.85f, -0.1f, 0f, side * 1.1f, -1.45f, 0f, 0.34f, 0.04f, 4)
+        }
+        // Central crowned eye diamond
+        mb.addLathe(
+            floatArrayOf(0.05f, 0.62f, 0.86f, 0.62f, 0.05f),
+            floatArrayOf(1.1f, 0.45f, 0f, -0.45f, -1.1f),
+            8
+        )
+        // Halo ring
+        val segs = 16
+        for (i in 0 until segs) {
+            val a0 = (i.toFloat() / segs) * (PI * 2.0).toFloat()
+            val a1 = ((i + 1).toFloat() / segs) * (PI * 2.0).toFloat()
+            mb.addTaperedSpike(
+                cos(a0) * 1.5f, sin(a0) * 1.5f, 0f,
+                cos(a1) * 1.5f, sin(a1) * 1.5f, 0f,
+                0.08f, 0.08f, 4
+            )
+        }
+        return mb.build()
+    }
+
+    fun fppWeapon(): MeshBuffer {
+        val mb = MeshBuilder()
+        // Main brutalist obsidian receiver body
+        mb.addBox(0f, 0f, 0f, 0.16f, 0.18f, 0.72f)
+        // Upper copper rail shroud
+        mb.addBox(0f, 0.11f, -0.12f, 0.11f, 0.06f, 0.62f)
+        // Flanking twin emitter blades
+        mb.addTaperedSpike(-0.11f, 0.01f, -0.1f, -0.13f, -0.01f, -0.68f, 0.045f, 0.015f, 4)
+        mb.addTaperedSpike(0.11f, 0.01f, -0.1f, 0.13f, -0.01f, -0.68f, 0.045f, 0.015f, 4)
+        // Lower counterweight grip
+        mb.addBox(0f, -0.11f, 0.14f, 0.09f, 0.16f, 0.18f)
+        return mb.build()
+    }
+
+    fun octahedron(r: Float, h: Float): MeshBuffer {
+        val mb = MeshBuilder()
+        mb.addLathe(floatArrayOf(0.02f, r, 0.02f), floatArrayOf(h, 0f, -h), 4)
+        return mb.build()
+    }
+
+    fun sphere(radius: Float, stacks: Int, slices: Int): MeshBuffer {
+        val mb = MeshBuilder()
+        val radii = FloatArray(stacks + 1)
+        val heights = FloatArray(stacks + 1)
+        for (i in 0..stacks) {
+            val phi = (i.toFloat() / stacks) * PI.toFloat()
+            radii[i] = sin(phi) * radius
+            heights[i] = cos(phi) * radius
+        }
+        mb.addLathe(radii, heights, slices)
+        return mb.build()
+    }
+
+    fun coneOpen(topR: Float, botR: Float, height: Float, seg: Int): MeshBuffer {
+        val mb = MeshBuilder()
+        mb.addLathe(floatArrayOf(topR, botR), floatArrayOf(height, 0f), seg)
+        return mb.build()
+    }
+
+    fun pedestal(): MeshBuffer {
+        val mb = MeshBuilder()
+        mb.addLathe(
+            floatArrayOf(2.4f, 2.15f, 1.55f, 1.78f, 1.85f, 0.05f),
+            floatArrayOf(-1.6f, -1.2f, -0.5f, -0.18f, 0f, 0f),
+            8
+        )
+        return mb.build()
+    }
+
+    fun fullscreenQuad(): MeshBuffer {
+        val verts = floatArrayOf(
+            -1f, -1f, 0f, 0f, 0f, 1f, 0f, 0f,
+            1f, -1f, 0f, 0f, 0f, 1f, 1f, 0f,
+            1f, 1f, 0f, 0f, 0f, 1f, 1f, 1f,
+            -1f, 1f, 0f, 0f, 0f, 1f, 0f, 1f
+        )
+        val inds = intArrayOf(0, 1, 2, 0, 2, 3)
+        return MeshBuffer(verts, inds)
+    }
+}

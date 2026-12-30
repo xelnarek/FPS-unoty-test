@@ -1,0 +1,205 @@
+package com.example.ember.ui
+
+import android.opengl.GLSurfaceView
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.viewinterop.AndroidView
+import com.example.ember.audio.AudioEngine3D
+import com.example.ember.data.ProfileStore
+import com.example.ember.game.GameSimulation
+import com.example.ember.gfx.EmberRenderer
+import com.example.ember.model.GameMode
+import com.example.ember.model.GameSettings
+import com.example.ember.model.HudSnapshot
+import com.example.ember.model.UserProfile
+
+@Composable
+fun EmberGameScreen() {
+    val context = LocalContext.current
+    val profileStore = remember { ProfileStore(context) }
+    var profile by remember { mutableStateOf(profileStore.loadOrDetect()) }
+    var snap by remember { mutableStateOf(HudSnapshot()) }
+
+    val audio = remember { AudioEngine3D() }
+    val sim = remember {
+        GameSimulation(
+            audio = audio,
+            onRunFinished = { result ->
+                profile = profileStore.recordRun(profile, result)
+            }
+        ).apply {
+            settings = profile.settings
+            bestTimeSec = profile.bestTimeSec
+        }
+    }
+
+    val renderer = remember {
+        EmberRenderer(sim) { latest ->
+            snap = latest
+        }
+    }
+
+    var glView by remember { mutableStateOf<GLSurfaceView?>(null) }
+
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+
+    DisposableEffect(lifecycleOwner) {
+        audio.start()
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_RESUME -> {
+                    glView?.onResume()
+                    audio.setPaused(sim.mode == GameMode.PAUSED || sim.mode == GameMode.CHOICE)
+                }
+                androidx.lifecycle.Lifecycle.Event.ON_PAUSE -> {
+                    glView?.onPause()
+                    audio.setPaused(true)
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            audio.stop()
+            glView?.queueEvent { renderer.release() }
+        }
+    }
+
+    fun applySettings(updated: GameSettings) {
+        profile = profile.copy(settings = updated)
+        profileStore.save(profile)
+        sim.settings = updated
+    }
+
+    // Back navigation handling for all secondary modes
+    BackHandler(enabled = snap.mode != GameMode.MENU) {
+        when (snap.mode) {
+            GameMode.PLAYING, GameMode.FLY_IN -> {
+                sim.mode = GameMode.PAUSED
+                audio.setPaused(true)
+            }
+            GameMode.PAUSED -> {
+                sim.mode = GameMode.PLAYING
+                audio.setPaused(false)
+            }
+            GameMode.CODEX, GameMode.OPTIONS, GameMode.DEAD -> {
+                sim.mode = GameMode.MENU
+                audio.setPaused(false)
+            }
+            GameMode.CHOICE, GameMode.MENU -> Unit
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { ctx ->
+                GLSurfaceView(ctx).apply {
+                    setEGLContextClientVersion(3)
+                    setEGLConfigChooser(8, 8, 8, 8, 24, 0)
+                    preserveEGLContextOnPause = true
+                    setRenderer(renderer)
+                    renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
+                    glView = this
+                }
+            },
+            update = { view ->
+                glView = view
+            }
+        )
+
+        when (snap.mode) {
+            GameMode.MENU -> MainMenuOverlay(
+                settings = profile.settings,
+                bestTimeSec = profile.bestTimeSec,
+                input = sim.input,
+                onSelectClass = { pc -> applySettings(profile.settings.copy(selectedClass = pc)) },
+                onPlay = { sim.startRun(instant = false) },
+                onOpenCodex = { sim.mode = GameMode.CODEX },
+                onOpenOptions = { sim.mode = GameMode.OPTIONS }
+            )
+
+            GameMode.FLY_IN, GameMode.PLAYING -> CombatHud(
+                snap = snap,
+                input = sim.input,
+                onPause = {
+                    sim.mode = GameMode.PAUSED
+                    audio.setPaused(true)
+                }
+            )
+
+            GameMode.PAUSED -> PauseOverlay(
+                onResume = {
+                    sim.mode = GameMode.PLAYING
+                    audio.setPaused(false)
+                },
+                onRestart = { sim.startRun(instant = true) },
+                onMenu = {
+                    sim.mode = GameMode.MENU
+                    audio.setPaused(false)
+                }
+            )
+
+            GameMode.CHOICE -> ChoiceOverlay(
+                snap = snap,
+                onSelect = { opt -> sim.selectChoice(opt) }
+            )
+
+            GameMode.DEAD -> snap.result?.let { res ->
+                ResultCardOverlay(
+                    result = res,
+                    onRematch = { sim.startRun(instant = true) },
+                    onMenu = { sim.mode = GameMode.MENU }
+                )
+            }
+
+            GameMode.CODEX -> Codex3DOverlay(
+                selectedKind = sim.codexKind,
+                input = sim.input,
+                onSelectKind = { kind -> sim.codexKind = kind },
+                onBack = { sim.mode = GameMode.MENU }
+            )
+
+            GameMode.OPTIONS -> OptionsOverlay(
+                settings = profile.settings,
+                hardwareNote = profile.hardwareNote,
+                checksum = profileStore.checksumPreview(profile),
+                hasBackup = profileStore.hasPreviousBackup(),
+                onUpdateSettings = ::applySettings,
+                onAutoDetect = {
+                    val (preset, note) = profileStore.detectHardwarePreset()
+                    profile = profile.copy(hardwareNote = note, settings = profile.settings.copy(quality = preset))
+                    profileStore.save(profile)
+                    sim.settings = profile.settings
+                    "Wykryto: $note"
+                },
+                onExportEmber1 = { profileStore.exportEmber1(profile) },
+                onImportEmber1 = { code ->
+                    profileStore.importEmber1(code).map { imported ->
+                        profile = imported
+                        sim.settings = imported.settings
+                        sim.bestTimeSec = imported.bestTimeSec
+                    }
+                },
+                onRestoreBackup = {
+                    profileStore.restorePreviousProfile().map { restored ->
+                        profile = restored
+                        sim.settings = restored.settings
+                        sim.bestTimeSec = restored.bestTimeSec
+                    }
+                },
+                onBack = { sim.mode = GameMode.MENU }
+            )
+        }
+    }
+}

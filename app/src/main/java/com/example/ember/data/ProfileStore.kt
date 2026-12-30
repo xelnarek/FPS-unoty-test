@@ -1,0 +1,220 @@
+package com.example.ember.data
+
+import android.app.ActivityManager
+import android.content.Context
+import android.util.Base64
+import com.example.ember.model.ArenaType
+import com.example.ember.model.FpsCap
+import com.example.ember.model.GameSettings
+import com.example.ember.model.PlayerClass
+import com.example.ember.model.QualityPreset
+import com.example.ember.model.RunResult
+import com.example.ember.model.UserProfile
+import org.json.JSONObject
+import java.io.File
+import java.security.MessageDigest
+
+class ProfileStore(private val context: Context) {
+
+    private val profileFile = File(context.filesDir, "ember_profile.json")
+    private val backupFile = File(context.filesDir, "ember_profile_prev.json")
+    private val tmpFile = File(context.filesDir, "ember_profile.tmp")
+
+    fun loadOrDetect(): UserProfile {
+        if (!profileFile.exists()) {
+            val detected = detectHardwarePreset()
+            val fresh = UserProfile(
+                hardwareNote = detected.second,
+                settings = GameSettings(
+                    quality = detected.first,
+                    fpsCap = if (detected.first == QualityPreset.ULTRA) FpsCap.FPS_90 else FpsCap.FPS_60
+                )
+            )
+            save(fresh, keepBackup = false)
+            return fresh
+        }
+        return runCatching {
+            decodeJson(profileFile.readText(Charsets.UTF_8))
+        }.getOrElse {
+            if (backupFile.exists()) {
+                runCatching { decodeJson(backupFile.readText(Charsets.UTF_8)) }
+                    .getOrDefault(UserProfile())
+            } else {
+                UserProfile()
+            }
+        }
+    }
+
+    fun detectHardwarePreset(): Pair<QualityPreset, String> {
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        val info = ActivityManager.MemoryInfo()
+        am?.getMemoryInfo(info)
+        val totalRamGb = if (info.totalMem > 0) info.totalMem / (1024.0 * 1024.0 * 1024.0) else 4.0
+        val cores = Runtime.getRuntime().availableProcessors()
+        val preset = when {
+            totalRamGb >= 7.5 && cores >= 8 -> QualityPreset.ULTRA
+            totalRamGb >= 5.0 && cores >= 6 -> QualityPreset.HIGH
+            totalRamGb >= 3.2 -> QualityPreset.MEDIUM
+            else -> QualityPreset.LOW
+        }
+        val note = String.format(java.util.Locale.US, "%.1f GB RAM / %d rdzeni → %s", totalRamGb, cores, preset.label)
+        return preset to note
+    }
+
+    fun save(profile: UserProfile, keepBackup: Boolean = true) {
+        val json = encodeJson(profile)
+        if (keepBackup && profileFile.exists()) {
+            runCatching { profileFile.copyTo(backupFile, overwrite = true) }
+        }
+        tmpFile.writeText(json, Charsets.UTF_8)
+        if (!tmpFile.renameTo(profileFile)) {
+            profileFile.writeText(json, Charsets.UTF_8)
+            tmpFile.delete()
+        }
+    }
+
+    fun recordRun(current: UserProfile, result: RunResult): UserProfile {
+        val classKey = result.playerClass.name
+        val prevClassBest = current.bestPerClass[classKey] ?: 0f
+        val newPerClass = current.bestPerClass.toMutableMap()
+        if (result.timeSec > prevClassBest) {
+            newPerClass[classKey] = result.timeSec
+        }
+        val updated = current.copy(
+            bestTimeSec = maxOf(current.bestTimeSec, result.timeSec),
+            bestKills = maxOf(current.bestKills, result.kills),
+            bestStreak = maxOf(current.bestStreak, result.maxStreak),
+            totalRuns = current.totalRuns + 1,
+            lastSeed = result.eliteSeed,
+            bestPerClass = newPerClass
+        )
+        save(updated, keepBackup = true)
+        return updated
+    }
+
+    fun hasPreviousBackup(): Boolean = backupFile.exists()
+
+    fun restorePreviousProfile(): Result<UserProfile> {
+        if (!backupFile.exists()) {
+            return Result.failure(IllegalStateException("Brak kopii „Poprzedni profil”."))
+        }
+        return runCatching {
+            val restored = decodeJson(backupFile.readText(Charsets.UTF_8))
+            save(restored, keepBackup = false)
+            restored
+        }
+    }
+
+    fun exportEmber1(profile: UserProfile): String {
+        val payload = encodeJson(profile)
+        val b64 = Base64.encodeToString(payload.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+        val sum = sha256Short(payload)
+        return "EMBER1.$sum.$b64"
+    }
+
+    fun importEmber1(code: String): Result<UserProfile> {
+        val trimmed = code.trim()
+        val parts = trimmed.split(".")
+        if (parts.size != 3 || parts[0] != "EMBER1") {
+            return Result.failure(IllegalArgumentException("Nieprawidłowy nagłówek EMBER1."))
+        }
+        return runCatching {
+            val expectedSum = parts[1]
+            val decodedBytes = Base64.decode(parts[2], Base64.DEFAULT)
+            val jsonStr = String(decodedBytes, Charsets.UTF_8)
+            val actualSum = sha256Short(jsonStr)
+            if (!actualSum.equals(expectedSum, ignoreCase = true)) {
+                error("Niezgodna suma kontrolna ($actualSum ≠ $expectedSum).")
+            }
+            val parsed = decodeJson(jsonStr)
+            save(parsed, keepBackup = true)
+            parsed
+        }
+    }
+
+    fun checksumPreview(profile: UserProfile): String = sha256Short(encodeJson(profile))
+
+    private fun sha256Short(input: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
+        return digest.take(4).joinToString("") { "%02X".format(it) }
+    }
+
+    private fun encodeJson(profile: UserProfile): String {
+        val s = profile.settings
+        val perClass = JSONObject()
+        profile.bestPerClass.forEach { (k, v) -> perClass.put(k, v.toDouble()) }
+        return JSONObject().apply {
+            put("v", 1)
+            put("bestTimeSec", profile.bestTimeSec.toDouble())
+            put("bestKills", profile.bestKills)
+            put("bestStreak", profile.bestStreak)
+            put("totalRuns", profile.totalRuns)
+            put("lastSeed", profile.lastSeed)
+            put("hardwareNote", profile.hardwareNote)
+            put("bestPerClass", perClass)
+            put("settings", JSONObject().apply {
+                put("quality", s.quality.name)
+                put("arena", s.arena.name)
+                put("hdrEnabled", s.hdrEnabled)
+                put("autoResolution", s.autoResolution)
+                put("fpsCap", s.fpsCap.name)
+                put("grayscaleDebug", s.grayscaleDebug)
+                put("reducedShake", s.reducedShake)
+                put("aimAssist", s.aimAssist)
+                put("threatArc", s.threatArc)
+                put("sensitivity", s.sensitivity.toDouble())
+                put("cathedralVoices", s.cathedralVoices)
+                put("sfxVolume", s.sfxVolume.toDouble())
+                put("droneVolume", s.droneVolume.toDouble())
+                put("selectedClass", s.selectedClass.name)
+            })
+        }.toString()
+    }
+
+    private fun decodeJson(raw: String): UserProfile {
+        val root = JSONObject(raw)
+        val perClassObj = root.optJSONObject("bestPerClass")
+        val perClassMap = mutableMapOf<String, Float>()
+        if (perClassObj != null) {
+            val keys = perClassObj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                perClassMap[k] = perClassObj.optDouble(k, 0.0).toFloat()
+            }
+        }
+        val sObj = root.optJSONObject("settings")
+        val settings = if (sObj != null) {
+            GameSettings(
+                quality = enumOr(sObj.optString("quality"), QualityPreset.HIGH),
+                arena = enumOr(sObj.optString("arena"), ArenaType.OPEN_ABYSS),
+                hdrEnabled = sObj.optBoolean("hdrEnabled", true),
+                autoResolution = sObj.optBoolean("autoResolution", true),
+                fpsCap = enumOr(sObj.optString("fpsCap"), FpsCap.FPS_60),
+                grayscaleDebug = sObj.optBoolean("grayscaleDebug", false),
+                reducedShake = sObj.optBoolean("reducedShake", false),
+                aimAssist = sObj.optBoolean("aimAssist", true),
+                threatArc = sObj.optBoolean("threatArc", true),
+                sensitivity = sObj.optDouble("sensitivity", 1.0).toFloat().coerceIn(0.35f, 2.5f),
+                cathedralVoices = sObj.optBoolean("cathedralVoices", true),
+                sfxVolume = sObj.optDouble("sfxVolume", 0.85).toFloat().coerceIn(0f, 1f),
+                droneVolume = sObj.optDouble("droneVolume", 0.55).toFloat().coerceIn(0f, 1f),
+                selectedClass = enumOr(sObj.optString("selectedClass"), PlayerClass.WANDERER)
+            )
+        } else {
+            GameSettings()
+        }
+        return UserProfile(
+            bestTimeSec = root.optDouble("bestTimeSec", 0.0).toFloat(),
+            bestKills = root.optInt("bestKills", 0),
+            bestStreak = root.optInt("bestStreak", 0),
+            totalRuns = root.optInt("totalRuns", 0),
+            lastSeed = root.optLong("lastSeed", 0L),
+            hardwareNote = root.optString("hardwareNote", "Nie wykryto"),
+            settings = settings,
+            bestPerClass = perClassMap
+        )
+    }
+
+    private inline fun <reified T : Enum<T>> enumOr(name: String, fallback: T): T =
+        enumValues<T>().firstOrNull { it.name == name } ?: fallback
+}

@@ -1,6 +1,6 @@
 {
-  "name": "",
-  "description": "",
+  "name": "EMBER ABYSS",
+  "description": "Offline brutalist cosmic-horror 3D FPS arena survival powered by a multi-pass OpenGL ES 3.0 HDR/ACES Render Graph, procedural PBR detail textures, and 3D spatial audio.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

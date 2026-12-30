@@ -1,0 +1,872 @@
+package com.example.ember.gfx
+
+import android.opengl.GLES30
+import android.opengl.GLSurfaceView
+import android.opengl.Matrix
+import com.example.ember.game.GameSimulation
+import com.example.ember.model.ArenaType
+import com.example.ember.model.EliteAffix
+import com.example.ember.model.GameMode
+import com.example.ember.model.HudSnapshot
+import com.example.ember.model.QualityPreset
+import javax.microedition.khronos.egl.EGLConfig
+import javax.microedition.khronos.opengles.GL10
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.sin
+
+class GlProgram(vsSrc: String, fsSrc: String) {
+    val id: Int
+
+    init {
+        val vs = compile(GLES30.GL_VERTEX_SHADER, vsSrc)
+        val fs = compile(GLES30.GL_FRAGMENT_SHADER, fsSrc)
+        id = GLES30.glCreateProgram()
+        GLES30.glAttachShader(id, vs)
+        GLES30.glAttachShader(id, fs)
+        GLES30.glLinkProgram(id)
+        GLES30.glDeleteShader(vs)
+        GLES30.glDeleteShader(fs)
+    }
+
+    fun use() = GLES30.glUseProgram(id)
+    fun loc(name: String) = GLES30.glGetUniformLocation(id, name)
+    fun release() = GLES30.glDeleteProgram(id)
+
+    private fun compile(type: Int, src: String): Int {
+        val s = GLES30.glCreateShader(type)
+        GLES30.glShaderSource(s, src)
+        GLES30.glCompileShader(s)
+        return s
+    }
+}
+
+class EmberRenderer(
+    private val sim: GameSimulation,
+    private val onSnapshot: (HudSnapshot) -> Unit
+) : GLSurfaceView.Renderer {
+
+    private var meshes: MeshLibrary? = null
+    private var textures: PbrTextureSet? = null
+    private var bakedTexSize = 0
+
+    // Programs
+    private var progShadow: GlProgram? = null
+    private var progSky: GlProgram? = null
+    private var progFloor: GlProgram? = null
+    private var progArena: GlProgram? = null
+    private var progEnemy: GlProgram? = null
+    private var progWeapon: GlProgram? = null
+    private var progEmissive: GlProgram? = null
+    private var progShaft: GlProgram? = null
+    private var progBloomExtract: GlProgram? = null
+    private var progBloomBlur: GlProgram? = null
+    private var progComposite: GlProgram? = null
+
+    // Render Graph FBOs
+    private var sceneFbo = 0
+    private var sceneColorTex = 0
+    private var sceneDepthRbo = 0
+    private var bloomFboA = 0
+    private var bloomTexA = 0
+    private var bloomFboB = 0
+    private var bloomTexB = 0
+    private var shadowFbo = 0
+    private var shadowTex = 0
+    private var activeShadowSize = 0
+    private var hasFloatBuffer = false
+
+    private var screenW = 1280
+    private var screenH = 720
+    private var renderW = 1280
+    private var renderH = 720
+    private var currentPreset = QualityPreset.HIGH
+    private var currentAutoRes = true
+
+    // Zero-GC reusable math matrices & arrays
+    private val viewM = FloatArray(16)
+    private val projM = FloatArray(16)
+    private val viewProjM = FloatArray(16)
+    private val invViewProjM = FloatArray(16)
+    private val modelM = FloatArray(16)
+    private val mvpM = FloatArray(16)
+    private val lightViewM = FloatArray(16)
+    private val lightProjM = FloatArray(16)
+    private val lightVP = FloatArray(16)
+    private val lightMVP = FloatArray(16)
+    private val ripplesFlat = FloatArray(16)
+    private val rippleColsFlat = FloatArray(12)
+    private val decalsFlat = FloatArray(64)
+
+    // Timing & FPS cap
+    private var lastFrameNs = 0L
+    private var fpsAccum = 0
+    private var fpsTimer = 0f
+    private var fpsEstimate = 60
+
+    override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
+        val exts = GLES30.glGetString(GLES30.GL_EXTENSIONS) ?: ""
+        hasFloatBuffer = exts.contains("EXT_color_buffer_float") || exts.contains("EXT_color_buffer_half_float")
+
+        meshes = MeshLibrary()
+        currentPreset = sim.settings.quality
+        textures = ProceduralTextures.bakeAll(currentPreset.textureSize, currentPreset.anisoTarget)
+        bakedTexSize = currentPreset.textureSize
+
+        // Warmup all GLSL programs upfront (zero hitches on first Bell / ULT!)
+        progShadow = GlProgram(ShaderSources.SHADOW_VS, ShaderSources.SHADOW_FS)
+        progSky = GlProgram(ShaderSources.SKY_VS, ShaderSources.SKY_FS)
+        progFloor = GlProgram(ShaderSources.FLOOR_VS, ShaderSources.FLOOR_FS)
+        progArena = GlProgram(ShaderSources.ARENA_VS, ShaderSources.ARENA_FS)
+        progEnemy = GlProgram(ShaderSources.ENEMY_VS, ShaderSources.ENEMY_FS)
+        progWeapon = GlProgram(ShaderSources.WEAPON_VS, ShaderSources.WEAPON_FS)
+        progEmissive = GlProgram(ShaderSources.EMISSIVE_VS, ShaderSources.EMISSIVE_FS)
+        progShaft = GlProgram(ShaderSources.SHAFT_VS, ShaderSources.SHAFT_FS)
+        progBloomExtract = GlProgram(ShaderSources.QUAD_VS, ShaderSources.BLOOM_EXTRACT_FS)
+        progBloomBlur = GlProgram(ShaderSources.QUAD_VS, ShaderSources.BLOOM_BLUR_FS)
+        progComposite = GlProgram(ShaderSources.QUAD_VS, ShaderSources.COMPOSITE_ACES_FS)
+
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+        GLES30.glEnable(GLES30.GL_CULL_FACE)
+        GLES30.glCullFace(GLES30.GL_BACK)
+        lastFrameNs = System.nanoTime()
+    }
+
+    override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
+        screenW = width.coerceAtLeast(1)
+        screenH = height.coerceAtLeast(1)
+        rebuildRenderTargets()
+    }
+
+    override fun onDrawFrame(gl: GL10?) {
+        val nowNs = System.nanoTime()
+        val dt = ((nowNs - lastFrameNs) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
+        lastFrameNs = nowNs
+
+        // Check dynamic quality/resolution changes
+        val s = sim.settings
+        if (s.quality != currentPreset || s.autoResolution != currentAutoRes) {
+            currentPreset = s.quality
+            currentAutoRes = s.autoResolution
+            rebuildRenderTargets()
+            if (bakedTexSize != currentPreset.textureSize) {
+                textures?.release()
+                textures = ProceduralTextures.bakeAll(currentPreset.textureSize, currentPreset.anisoTarget)
+                bakedTexSize = currentPreset.textureSize
+            }
+        }
+
+        // Fixed-timestep simulation update
+        sim.step(dt)
+
+        fpsAccum++
+        fpsTimer += dt
+        if (fpsTimer >= 0.5f) {
+            fpsEstimate = (fpsAccum / fpsTimer).toInt().coerceIn(1, 240)
+            fpsAccum = 0
+            fpsTimer = 0f
+        }
+
+        // Dynamic atmosphere arc palette
+        val arc = sim.atmosphereArc
+        val lightR = lerp3(0.76f, 1.15f, 1.28f, arc)
+        val lightG = lerp3(0.84f, 0.82f, 0.44f, arc)
+        val lightB = lerp3(1.05f, 0.56f, 0.42f, arc)
+        val fogR = lerp3(0.042f, 0.11f, 0.16f, arc)
+        val fogG = lerp3(0.054f, 0.055f, 0.028f, arc)
+        val fogB = lerp3(0.095f, 0.045f, 0.042f, arc)
+        val isCathedral = sim.settings.arena == ArenaType.CATHEDRAL || sim.mode == GameMode.MENU || sim.mode == GameMode.OPTIONS
+
+        // PASS 1: Tight 24-unit Shadow Depth Pass
+        Matrix.setLookAtM(lightViewM, 0, 14f, 28f, 12f, 0f, 0f, 0f, 0f, 1f, 0f)
+        Matrix.orthoM(lightProjM, 0, -26f, 26f, -26f, 26f, 2f, 70f)
+        Matrix.multiplyMM(lightVP, 0, lightProjM, 0, lightViewM, 0)
+
+        if (sim.mode != GameMode.CODEX && activeShadowSize > 0 && shadowFbo != 0) {
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, shadowFbo)
+            GLES30.glViewport(0, 0, activeShadowSize, activeShadowSize)
+            GLES30.glClear(GLES30.GL_DEPTH_BUFFER_BIT)
+            GLES30.glCullFace(GLES30.GL_FRONT)
+            renderShadowCasters()
+            GLES30.glCullFace(GLES30.GL_BACK)
+        }
+
+        // Camera setup
+        val aspect = screenW.toFloat() / screenH.toFloat()
+        if (sim.mode == GameMode.CODEX) {
+            Matrix.perspectiveM(projM, 0, 48f, aspect, 0.15f, 60f)
+            Matrix.setLookAtM(viewM, 0, 0f, 1.45f, 5.4f, 0f, 0.7f, 0f, 0f, 1f, 0f)
+        } else {
+            Matrix.perspectiveM(projM, 0, sim.fovDeg, aspect, 0.12f, 160f)
+            Matrix.setIdentityM(viewM, 0)
+            if (sim.mode == GameMode.PLAYING) {
+                Matrix.rotateM(viewM, 0, -Math.toDegrees(sim.strafeTilt.toDouble()).toFloat(), 0f, 0f, 1f)
+            }
+            Matrix.rotateM(viewM, 0, -Math.toDegrees(sim.camPitch.toDouble()).toFloat(), 1f, 0f, 0f)
+            Matrix.rotateM(viewM, 0, -Math.toDegrees(sim.camYaw.toDouble()).toFloat(), 0f, 1f, 0f)
+            Matrix.translateM(viewM, 0, -sim.camX, -sim.camY, -sim.camZ)
+        }
+        Matrix.multiplyMM(viewProjM, 0, projM, 0, viewM, 0)
+        Matrix.invertM(invViewProjM, 0, viewProjM, 0)
+
+        // PASS 2: Scene HDR Pass
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, sceneFbo)
+        GLES30.glViewport(0, 0, renderW, renderH)
+        GLES30.glClearColor(fogR, fogG, fogB, 1f)
+        GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
+
+        renderSky(arc, if (isCathedral) 1f else 0f)
+
+        if (sim.mode == GameMode.CODEX) {
+            renderCodexScene(lightR, lightG, lightB, fogR, fogG, fogB)
+        } else {
+            renderArenaWorld(isCathedral, arc, lightR, lightG, lightB, fogR, fogG, fogB)
+            renderEnemies(lightR, lightG, lightB, fogR, fogG, fogB)
+            renderGemsAndProjectiles()
+            renderParticles()
+            if (isCathedral) renderCathedralLightShafts()
+            if (sim.mode == GameMode.PLAYING || sim.mode == GameMode.PAUSED || sim.mode == GameMode.CHOICE) {
+                renderReactiveWeapon(aspect)
+            }
+        }
+
+        // PASS 3: Selective HDR Bloom Pyramid
+        val bloomPasses = currentPreset.bloomPasses
+        if (bloomPasses > 0 && bloomFboA != 0 && bloomFboB != 0) {
+            val bw = (renderW / 2).coerceAtLeast(1)
+            val bh = (renderH / 2).coerceAtLeast(1)
+            GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+            GLES30.glViewport(0, 0, bw, bh)
+
+            // Extract HDR > 1.0
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, bloomFboA)
+            val ext = progBloomExtract!!
+            ext.use()
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, sceneColorTex)
+            GLES30.glUniform1i(ext.loc("uTex"), 0)
+            meshes?.fullscreenQuad?.draw()
+
+            val blur = progBloomBlur!!
+            blur.use()
+            GLES30.glUniform1i(blur.loc("uTex"), 0)
+            for (p in 0 until bloomPasses) {
+                // Horizontal blur A -> B
+                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, bloomFboB)
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, bloomTexA)
+                GLES30.glUniform2f(blur.loc("uDir"), 1.0f / bw, 0f)
+                meshes?.fullscreenQuad?.draw()
+
+                // Vertical blur B -> A
+                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, bloomFboA)
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, bloomTexB)
+                GLES30.glUniform2f(blur.loc("uDir"), 0f, 1.0f / bh)
+                meshes?.fullscreenQuad?.draw()
+            }
+            GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+        }
+
+        // PASS 4: Final Composite (ACES Filmic + Refraction + Chromatic Aberration + FXAA + Grayscale)
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        GLES30.glViewport(0, 0, screenW, screenH)
+        GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+        val comp = progComposite!!
+        comp.use()
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, sceneColorTex)
+        GLES30.glUniform1i(comp.loc("uScene"), 0)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, if (bloomPasses > 0) bloomTexA else sceneColorTex)
+        GLES30.glUniform1i(comp.loc("uBloom"), 1)
+        GLES30.glUniform2f(comp.loc("uTexelSize"), 1f / renderW, 1f / renderH)
+        GLES30.glUniform1f(comp.loc("uBloomStrength"), if (bloomPasses > 0) 0.58f + sim.bloodEmber * 0.22f else 0f)
+        GLES30.glUniform1f(comp.loc("uHdrEnabled"), if (sim.settings.hdrEnabled) 1f else 0f)
+        val shakeScale = if (sim.settings.reducedShake) 0.22f else 1f
+        GLES30.glUniform1f(comp.loc("uShockwave"), sim.shockwaveDistort * shakeScale)
+        GLES30.glUniform1f(comp.loc("uAberration"), sim.chromaticAberration * shakeScale)
+        GLES30.glUniform1f(comp.loc("uSpeedPulse"), sim.speedPulse * shakeScale)
+        GLES30.glUniform1f(comp.loc("uDamageFlash"), sim.damageFlash)
+        GLES30.glUniform1f(comp.loc("uFxaa"), if (currentPreset.fxaa) 1f else 0f)
+        GLES30.glUniform1f(comp.loc("uGrayscale"), if (sim.settings.grayscaleDebug) 1f else 0f)
+        meshes?.fullscreenQuad?.draw()
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+
+        if (sim.shouldPublishSnapshot()) {
+            onSnapshot(sim.buildSnapshot(fpsEstimate, sim.settings.hdrEnabled && hasFloatBuffer))
+        }
+
+        // Respect user FPS limit (battery / thermal control)
+        val cap = sim.settings.fpsCap.fps
+        if (cap > 0) {
+            val targetNs = 1_000_000_000L / cap
+            val elapsed = System.nanoTime() - nowNs
+            val remainMs = (targetNs - elapsed) / 1_000_000L
+            if (remainMs > 1L) {
+                runCatching { Thread.sleep(remainMs) }
+            }
+        }
+    }
+
+    private fun renderSky(arc: Float, isCathedral: Float) {
+        val sky = progSky ?: return
+        GLES30.glDepthMask(false)
+        sky.use()
+        GLES30.glUniformMatrix4fv(sky.loc("uInvViewProj"), 1, false, invViewProjM, 0)
+        GLES30.glUniform1f(sky.loc("uTime"), sim.menuOrbitTime)
+        GLES30.glUniform1f(sky.loc("uArc"), arc)
+        GLES30.glUniform1f(sky.loc("uIsCathedral"), isCathedral)
+        meshes?.fullscreenQuad?.draw()
+        GLES30.glDepthMask(true)
+    }
+
+    private fun renderShadowCasters() {
+        val sh = progShadow ?: return
+        val lib = meshes ?: return
+        sh.use()
+        val locMvp = sh.loc("uLightMVP")
+
+        // Enemies cast sharp shadows across the 24-unit basalt platform
+        for (i in 0 until GameSimulation.MAX_ENEMIES) {
+            if (!sim.eActive[i] || sim.eDissolve[i] > 0.5f) continue
+            Matrix.setIdentityM(modelM, 0)
+            Matrix.translateM(modelM, 0, sim.eX[i], sim.eY[i], sim.eZ[i])
+            Matrix.rotateM(modelM, 0, Math.toDegrees(sim.eYaw[i].toDouble()).toFloat(), 0f, 1f, 0f)
+            Matrix.multiplyMM(lightMVP, 0, lightVP, 0, modelM, 0)
+            GLES30.glUniformMatrix4fv(locMvp, 1, false, lightMVP, 0)
+            when (sim.eKind[i]) {
+                0 -> lib.squid.draw()
+                1 -> lib.spider.draw()
+                else -> lib.oracle.draw()
+            }
+        }
+    }
+
+    private fun renderArenaWorld(
+        isCathedral: Boolean, arc: Float,
+        lR: Float, lG: Float, lB: Float,
+        fR: Float, fG: Float, fB: Float
+    ) {
+        val lib = meshes ?: return
+        val tex = textures ?: return
+
+        // 1. Living Abyss Floor
+        val fl = progFloor!!
+        fl.use()
+        Matrix.setIdentityM(modelM, 0)
+        Matrix.multiplyMM(lightMVP, 0, lightVP, 0, modelM, 0)
+        GLES30.glUniformMatrix4fv(fl.loc("uModel"), 1, false, modelM, 0)
+        GLES30.glUniformMatrix4fv(fl.loc("uViewProj"), 1, false, viewProjM, 0)
+        GLES30.glUniformMatrix4fv(fl.loc("uLightMVP"), 1, false, lightMVP, 0)
+        GLES30.glUniform3f(fl.loc("uCamPos"), sim.camX, sim.camY, sim.camZ)
+        GLES30.glUniform3f(fl.loc("uLightDir"), 0.42f, 0.85f, 0.32f)
+        GLES30.glUniform3f(fl.loc("uLightColor"), lR, lG, lB)
+        GLES30.glUniform3f(fl.loc("uFogColor"), fR, fG, fB)
+        GLES30.glUniform1f(fl.loc("uTime"), sim.menuOrbitTime)
+        GLES30.glUniform1f(fl.loc("uArc"), arc)
+        GLES30.glUniform1f(fl.loc("uArenaRadius"), GameSimulation.ARENA_RADIUS)
+        GLES30.glUniform1i(fl.loc("uParallaxSteps"), currentPreset.parallaxSteps)
+        GLES30.glUniform1i(fl.loc("uUseShadow"), if (activeShadowSize > 0) 1 else 0)
+        GLES30.glUniform1f(fl.loc("uShadowSize"), activeShadowSize.toFloat())
+
+        for (i in 0 until 4) {
+            ripplesFlat[i * 4] = sim.ripX[i]
+            ripplesFlat[i * 4 + 1] = sim.ripZ[i]
+            ripplesFlat[i * 4 + 2] = sim.ripRadius[i]
+            ripplesFlat[i * 4 + 3] = sim.ripStrength[i]
+            rippleColsFlat[i * 3] = sim.ripColorR[i]
+            rippleColsFlat[i * 3 + 1] = sim.ripColorG[i]
+            rippleColsFlat[i * 3 + 2] = sim.ripColorB[i]
+        }
+        GLES30.glUniform4fv(fl.loc("uRipples"), 4, ripplesFlat, 0)
+        GLES30.glUniform3fv(fl.loc("uRippleColors"), 4, rippleColsFlat, 0)
+
+        for (i in 0 until 16) {
+            decalsFlat[i * 4] = sim.decX[i]
+            decalsFlat[i * 4 + 1] = sim.decZ[i]
+            decalsFlat[i * 4 + 2] = sim.decRadius[i]
+            decalsFlat[i * 4 + 3] = sim.decAlpha[i]
+        }
+        GLES30.glUniform4fv(fl.loc("uDecals"), 16, decalsFlat, 0)
+        GLES30.glUniform1fv(fl.loc("uDecalKinds"), 16, sim.decKind, 0)
+
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex.basaltAlbedo)
+        GLES30.glUniform1i(fl.loc("uAlbedo"), 0)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex.basaltNormalHeight)
+        GLES30.glUniform1i(fl.loc("uNormalHeight"), 1)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE2)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex.basaltRoughness)
+        GLES30.glUniform1i(fl.loc("uRoughness"), 2)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE3)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex.detailNormal)
+        GLES30.glUniform1i(fl.loc("uDetailNormal"), 3)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE4)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, if (shadowTex != 0) shadowTex else tex.basaltAlbedo)
+        GLES30.glUniform1i(fl.loc("uShadowMap"), 4)
+
+        lib.arenaFloor.draw()
+
+        // 2. Arena Architecture (Open Abyss Obelisks OR Cathedral Pillars/Arches/Banners/Bell)
+        val ar = progArena!!
+        ar.use()
+        GLES30.glUniformMatrix4fv(ar.loc("uViewProj"), 1, false, viewProjM, 0)
+        GLES30.glUniform3f(ar.loc("uCamPos"), sim.camX, sim.camY, sim.camZ)
+        GLES30.glUniform3f(ar.loc("uLightDir"), 0.42f, 0.85f, 0.32f)
+        GLES30.glUniform3f(ar.loc("uLightColor"), lR, lG, lB)
+        GLES30.glUniform3f(ar.loc("uFogColor"), fR, fG, fB)
+        GLES30.glUniform1f(ar.loc("uTime"), sim.menuOrbitTime)
+
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex.bronzeAlbedo)
+        GLES30.glUniform1i(ar.loc("uAlbedo"), 0)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex.bronzeNormalHeight)
+        GLES30.glUniform1i(ar.loc("uNormalHeight"), 1)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE2)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex.detailNormal)
+        GLES30.glUniform1i(ar.loc("uDetailNormal"), 2)
+
+        // Distant monumental obelisks surrounding the abyss
+        for (i in 0 until 8) {
+            val a = (i / 8f) * 6.28318f + 0.2f
+            val r = 42f + (i % 2) * 14f
+            Matrix.setIdentityM(modelM, 0)
+            Matrix.translateM(modelM, 0, cos(a) * r, -10f + (i % 3) * 2.5f, sin(a) * r)
+            Matrix.rotateM(modelM, 0, (i * 45f), 0f, 1f, 0f)
+            GLES30.glUniformMatrix4fv(ar.loc("uModel"), 1, false, modelM, 0)
+            GLES30.glUniform1f(ar.loc("uSwayAmount"), 0f)
+            GLES30.glUniform3f(ar.loc("uTint"), 0.35f, 0.38f, 0.48f)
+            GLES30.glUniform3f(ar.loc("uEmissive"), 0.04f, 0.03f, 0.07f)
+            GLES30.glUniform1f(ar.loc("uMetallic"), 0.2f)
+            lib.obelisk.draw()
+        }
+
+        if (isCathedral) {
+            // Monumental bronze/obsidian pillars at perimeter
+            for (i in 0 until 8) {
+                val a = (i / 8f) * 6.28318f
+                val px = cos(a) * 24.4f
+                val pz = sin(a) * 24.4f
+                Matrix.setIdentityM(modelM, 0)
+                Matrix.translateM(modelM, 0, px, 0f, pz)
+                GLES30.glUniformMatrix4fv(ar.loc("uModel"), 1, false, modelM, 0)
+                GLES30.glUniform1f(ar.loc("uSwayAmount"), 0f)
+                GLES30.glUniform3f(ar.loc("uTint"), 0.85f, 0.72f, 0.62f)
+                GLES30.glUniform3f(ar.loc("uEmissive"), 0.05f, 0.02f, 0.06f)
+                GLES30.glUniform1f(ar.loc("uMetallic"), 0.72f)
+                lib.column.draw()
+
+                // Hanging swaying banner inside every other pillar
+                if (i % 2 == 0) {
+                    Matrix.setIdentityM(modelM, 0)
+                    Matrix.translateM(modelM, 0, cos(a) * 22.8f, 13.8f, sin(a) * 22.8f)
+                    Matrix.rotateM(modelM, 0, -Math.toDegrees(a.toDouble()).toFloat() + 90f, 0f, 1f, 0f)
+                    GLES30.glUniformMatrix4fv(ar.loc("uModel"), 1, false, modelM, 0)
+                    GLES30.glUniform1f(ar.loc("uSwayAmount"), 0.42f)
+                    GLES30.glUniform3f(ar.loc("uTint"), 0.65f, 0.14f, 0.22f)
+                    GLES30.glUniform3f(ar.loc("uEmissive"), 0.12f, 0.02f, 0.04f)
+                    GLES30.glUniform1f(ar.loc("uMetallic"), 0.15f)
+                    lib.banner.draw()
+                }
+            }
+            // Gothic brutalist overhead arches
+            for (k in 0 until 2) {
+                Matrix.setIdentityM(modelM, 0)
+                Matrix.translateM(modelM, 0, 0f, 15.5f, 0f)
+                Matrix.rotateM(modelM, 0, k * 90f, 0f, 1f, 0f)
+                GLES30.glUniformMatrix4fv(ar.loc("uModel"), 1, false, modelM, 0)
+                GLES30.glUniform1f(ar.loc("uSwayAmount"), 0f)
+                GLES30.glUniform3f(ar.loc("uTint"), 0.72f, 0.62f, 0.56f)
+                GLES30.glUniform3f(ar.loc("uEmissive"), 0.04f, 0.02f, 0.06f)
+                GLES30.glUniform1f(ar.loc("uMetallic"), 0.68f)
+                lib.cathedralArch.draw()
+            }
+        }
+
+        // The Cathedral Bell hovering at the crown of the arena (swings gently, pulses amethyst when ready!)
+        val bellSwing = sin(sim.menuOrbitTime * 1.1f) * 4.5f + (1f - sim.bellCharge) * sin(sim.menuOrbitTime * 14f) * 12f
+        val bellGlow = if (sim.bellCharge >= 0.99f) 0.55f + 0.35f * sin(sim.menuOrbitTime * 3f) else 0.12f
+        Matrix.setIdentityM(modelM, 0)
+        Matrix.translateM(modelM, 0, 0f, if (isCathedral) 11.2f else 9.6f, 0f)
+        Matrix.rotateM(modelM, 0, bellSwing, 0f, 0f, 1f)
+        GLES30.glUniformMatrix4fv(ar.loc("uModel"), 1, false, modelM, 0)
+        GLES30.glUniform1f(ar.loc("uSwayAmount"), 0f)
+        GLES30.glUniform3f(ar.loc("uTint"), 0.92f, 0.76f, 0.58f)
+        GLES30.glUniform3f(ar.loc("uEmissive"), 0.58f * bellGlow, 0.24f * bellGlow, 1.05f * bellGlow)
+        GLES30.glUniform1f(ar.loc("uMetallic"), 0.92f)
+        lib.bell.draw()
+    }
+
+    private fun renderEnemies(
+        lR: Float, lG: Float, lB: Float,
+        fR: Float, fG: Float, fB: Float
+    ) {
+        val en = progEnemy ?: return
+        val lib = meshes ?: return
+        val tex = textures ?: return
+        en.use()
+        GLES30.glUniformMatrix4fv(en.loc("uViewProj"), 1, false, viewProjM, 0)
+        GLES30.glUniform3f(en.loc("uCamPos"), sim.camX, sim.camY, sim.camZ)
+        GLES30.glUniform3f(en.loc("uLightDir"), 0.42f, 0.85f, 0.32f)
+        GLES30.glUniform3f(en.loc("uFogColor"), fR, fG, fB)
+        GLES30.glUniform1f(en.loc("uTime"), sim.menuOrbitTime)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex.detailNormal)
+        GLES30.glUniform1i(en.loc("uDetailNormal"), 0)
+
+        for (i in 0 until GameSimulation.MAX_ENEMIES) {
+            if (!sim.eActive[i]) continue
+            val kind = sim.eKind[i]
+            val elite = EliteAffix.entries[sim.eElite[i]]
+            val scale = if (elite != EliteAffix.NONE) 1.24f else 1.0f
+
+            Matrix.setIdentityM(modelM, 0)
+            Matrix.translateM(modelM, 0, sim.eX[i], sim.eY[i], sim.eZ[i])
+            Matrix.rotateM(modelM, 0, Math.toDegrees(sim.eYaw[i].toDouble()).toFloat(), 0f, 1f, 0f)
+            Matrix.scaleM(modelM, 0, scale, scale, scale)
+            GLES30.glUniformMatrix4fv(en.loc("uModel"), 1, false, modelM, 0)
+
+            // Distinct high-contrast color coding + grayscale rim separation
+            when (kind) {
+                0 -> GLES30.glUniform3f(en.loc("uBaseColor"), 0.22f, 0.14f, 0.28f) // Squid
+                1 -> GLES30.glUniform3f(en.loc("uBaseColor"), 0.26f, 0.12f, 0.12f) // Spider
+                else -> GLES30.glUniform3f(en.loc("uBaseColor"), 0.16f, 0.12f, 0.26f) // Oracle
+            }
+            if (elite != EliteAffix.NONE) {
+                val r = ((elite.colorHex shr 16) and 0xFF) / 255f
+                val g = ((elite.colorHex shr 8) and 0xFF) / 255f
+                val b = (elite.colorHex and 0xFF) / 255f
+                GLES30.glUniform3f(en.loc("uRimColor"), r * 1.45f, g * 1.45f, b * 1.45f)
+            } else {
+                when (kind) {
+                    0 -> GLES30.glUniform3f(en.loc("uRimColor"), 1.0f, 0.42f, 0.36f)
+                    1 -> GLES30.glUniform3f(en.loc("uRimColor"), 1.15f, 0.32f, 0.28f)
+                    else -> GLES30.glUniform3f(en.loc("uRimColor"), 0.92f, 0.48f, 1.35f)
+                }
+            }
+            GLES30.glUniform1f(en.loc("uHpRatio"), (sim.eHp[i] / max(1f, sim.eMaxHp[i])).coerceIn(0f, 1f))
+            GLES30.glUniform1f(en.loc("uHitFlash"), sim.eHitFlash[i])
+            GLES30.glUniform1f(en.loc("uDissolve"), sim.eDissolve[i])
+            GLES30.glUniform1f(en.loc("uTelegraph"), sim.eTelegraph[i])
+            GLES30.glUniform1f(en.loc("uPulsePhase"), sim.ePulsePhase[i])
+            GLES30.glUniform1i(en.loc("uStatusFlags"), sim.eStatus[i])
+
+            when (kind) {
+                0 -> lib.squid.draw()
+                1 -> lib.spider.draw()
+                else -> lib.oracle.draw()
+            }
+        }
+    }
+
+    private fun renderGemsAndProjectiles() {
+        val em = progEmissive ?: return
+        val lib = meshes ?: return
+        em.use()
+        val locMvp = em.loc("uMVP")
+        val locCol = em.loc("uColor")
+
+        // Copper / Gold HDR XP Gems
+        for (i in 0 until GameSimulation.MAX_GEMS) {
+            if (!sim.gActive[i]) continue
+            Matrix.setIdentityM(modelM, 0)
+            val bob = sin(sim.gPhase[i]) * 0.14f
+            Matrix.translateM(modelM, 0, sim.gX[i], sim.gY[i] + bob, sim.gZ[i])
+            Matrix.rotateM(modelM, 0, sim.gPhase[i] * 75f, 0f, 1f, 0f)
+            Matrix.multiplyMM(mvpM, 0, viewProjM, 0, modelM, 0)
+            GLES30.glUniformMatrix4fv(locMvp, 1, false, mvpM, 0)
+            val boost = if (sim.gValue[i] > 1) 1.9f else 1.45f
+            GLES30.glUniform4f(locCol, 1.0f * boost, 0.72f * boost, 0.22f * boost, 1f)
+            lib.gem.draw()
+        }
+
+        // High-contrast HDR Projectiles
+        for (i in 0 until GameSimulation.MAX_PROJ) {
+            if (!sim.pActive[i]) continue
+            Matrix.setIdentityM(modelM, 0)
+            Matrix.translateM(modelM, 0, sim.pX[i], sim.pY[i], sim.pZ[i])
+            val s = sim.pRadius[i]
+            Matrix.scaleM(modelM, 0, s, s, s)
+            Matrix.multiplyMM(mvpM, 0, viewProjM, 0, modelM, 0)
+            GLES30.glUniformMatrix4fv(locMvp, 1, false, mvpM, 0)
+            GLES30.glUniform4f(locCol, sim.pColorR[i], sim.pColorG[i], sim.pColorB[i], 1f)
+            lib.sphere.draw()
+        }
+    }
+
+    private fun renderParticles() {
+        val em = progEmissive ?: return
+        val lib = meshes ?: return
+        em.use()
+        val locMvp = em.loc("uMVP")
+        val locCol = em.loc("uColor")
+
+        val cap = currentPreset.maxParticles
+        for (i in 0 until cap) {
+            if (!sim.ptActive[i]) continue
+            val ratio = (sim.ptLife[i] / max(0.01f, sim.ptMaxLife[i])).coerceIn(0f, 1f)
+            val s = sim.ptSize[i] * (0.4f + 0.6f * ratio)
+            Matrix.setIdentityM(modelM, 0)
+            Matrix.translateM(modelM, 0, sim.ptX[i], sim.ptY[i], sim.ptZ[i])
+            Matrix.scaleM(modelM, 0, s, s, s)
+            Matrix.multiplyMM(mvpM, 0, viewProjM, 0, modelM, 0)
+            GLES30.glUniformMatrix4fv(locMvp, 1, false, mvpM, 0)
+            GLES30.glUniform4f(locCol, sim.ptR[i] * ratio, sim.ptG[i] * ratio, sim.ptB[i] * ratio, 1f)
+            lib.gem.draw()
+        }
+    }
+
+    private fun renderCathedralLightShafts() {
+        val sh = progShaft ?: return
+        val lib = meshes ?: return
+        GLES30.glEnable(GLES30.GL_BLEND)
+        GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE)
+        GLES30.glDepthMask(false)
+        GLES30.glDisable(GLES30.GL_CULL_FACE)
+        sh.use()
+        GLES30.glUniformMatrix4fv(sh.loc("uViewProj"), 1, false, viewProjM, 0)
+        GLES30.glUniform3f(sh.loc("uCamPos"), sim.camX, sim.camY, sim.camZ)
+        GLES30.glUniform3f(sh.loc("uColor"), 0.42f, 0.22f, 0.72f)
+        GLES30.glUniform1f(sh.loc("uAlpha"), 0.14f)
+
+        Matrix.setIdentityM(modelM, 0)
+        Matrix.translateM(modelM, 0, 0f, -0.5f, 0f)
+        GLES30.glUniformMatrix4fv(sh.loc("uModel"), 1, false, modelM, 0)
+        lib.lightShaft.draw()
+
+        GLES30.glEnable(GLES30.GL_CULL_FACE)
+        GLES30.glDepthMask(true)
+        GLES30.glDisable(GLES30.GL_BLEND)
+    }
+
+    private fun renderReactiveWeapon(aspect: Float) {
+        val wp = progWeapon ?: return
+        val lib = meshes ?: return
+        val tex = textures ?: return
+        GLES30.glClear(GLES30.GL_DEPTH_BUFFER_BIT)
+        Matrix.perspectiveM(projM, 0, 68f, aspect, 0.05f, 10f)
+        wp.use()
+        Matrix.setIdentityM(modelM, 0)
+        Matrix.translateM(
+            modelM, 0,
+            0.34f + sim.weaponSwayX,
+            -0.30f + sim.weaponSwayY - sim.weaponRecoil * 0.03f,
+            -0.66f + sim.weaponRecoil * 0.11f
+        )
+        Matrix.rotateM(modelM, 0, sim.weaponRecoil * 9.5f, 1f, 0f, 0f)
+        Matrix.rotateM(modelM, 0, -6f, 0f, 1f, 0f)
+        GLES30.glUniformMatrix4fv(wp.loc("uModel"), 1, false, modelM, 0)
+        GLES30.glUniformMatrix4fv(wp.loc("uViewProj"), 1, false, projM, 0)
+        GLES30.glUniform3f(wp.loc("uCamPos"), 0f, 0f, 0f)
+        GLES30.glUniform3f(wp.loc("uFlashColor"), sim.lastFlashR, sim.lastFlashG, sim.lastFlashB)
+        GLES30.glUniform1f(wp.loc("uFlashStrength"), sim.lastFlashStrength)
+        GLES30.glUniform1f(wp.loc("uBloodEmber"), sim.bloodEmber)
+        GLES30.glUniform1f(wp.loc("uUltCharge"), sim.ultCharge)
+        val cHex = sim.settings.selectedClass.colorHex
+        GLES30.glUniform3f(
+            wp.loc("uClassColor"),
+            ((cHex shr 16) and 0xFF) / 255f,
+            ((cHex shr 8) and 0xFF) / 255f,
+            (cHex and 0xFF) / 255f
+        )
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex.bronzeAlbedo)
+        GLES30.glUniform1i(wp.loc("uAlbedo"), 0)
+        lib.weapon.draw()
+    }
+
+    private fun renderCodexScene(
+        lR: Float, lG: Float, lB: Float,
+        fR: Float, fG: Float, fB: Float
+    ) {
+        val lib = meshes ?: return
+        val tex = textures ?: return
+        val ar = progArena!!
+        ar.use()
+        Matrix.setIdentityM(modelM, 0)
+        Matrix.translateM(modelM, 0, 0f, -0.55f, 0f)
+        GLES30.glUniformMatrix4fv(ar.loc("uModel"), 1, false, modelM, 0)
+        GLES30.glUniformMatrix4fv(ar.loc("uViewProj"), 1, false, viewProjM, 0)
+        GLES30.glUniform3f(ar.loc("uCamPos"), 0f, 1.45f, 5.4f)
+        GLES30.glUniform3f(ar.loc("uLightDir"), 0.5f, 0.9f, 0.6f)
+        GLES30.glUniform3f(ar.loc("uLightColor"), lR, lG, lB)
+        GLES30.glUniform3f(ar.loc("uFogColor"), fR, fG, fB)
+        GLES30.glUniform1f(ar.loc("uSwayAmount"), 0f)
+        GLES30.glUniform3f(ar.loc("uTint"), 0.35f, 0.32f, 0.38f)
+        GLES30.glUniform3f(ar.loc("uEmissive"), 0.14f, 0.08f, 0.03f)
+        GLES30.glUniform1f(ar.loc("uMetallic"), 0.65f)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex.basaltAlbedo)
+        GLES30.glUniform1i(ar.loc("uAlbedo"), 0)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex.basaltNormalHeight)
+        GLES30.glUniform1i(ar.loc("uNormalHeight"), 1)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE2)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex.detailNormal)
+        GLES30.glUniform1i(ar.loc("uDetailNormal"), 2)
+        lib.pedestal.draw()
+
+        // Featured rotatable enemy preview
+        val en = progEnemy!!
+        en.use()
+        Matrix.setIdentityM(modelM, 0)
+        Matrix.translateM(modelM, 0, 0f, 0.85f + sin(sim.menuOrbitTime * 1.6f) * 0.12f, 0f)
+        Matrix.rotateM(modelM, 0, Math.toDegrees(sim.codexPitch.toDouble()).toFloat(), 1f, 0f, 0f)
+        Matrix.rotateM(modelM, 0, Math.toDegrees(sim.codexYaw.toDouble()).toFloat(), 0f, 1f, 0f)
+        GLES30.glUniformMatrix4fv(en.loc("uModel"), 1, false, modelM, 0)
+        GLES30.glUniformMatrix4fv(en.loc("uViewProj"), 1, false, viewProjM, 0)
+        GLES30.glUniform3f(en.loc("uCamPos"), 0f, 1.45f, 5.4f)
+        GLES30.glUniform3f(en.loc("uLightDir"), 0.5f, 0.9f, 0.6f)
+        GLES30.glUniform3f(en.loc("uFogColor"), fR, fG, fB)
+        GLES30.glUniform1f(en.loc("uTime"), sim.menuOrbitTime)
+        GLES30.glUniform1f(en.loc("uPulsePhase"), 0f)
+        GLES30.glUniform1f(en.loc("uHpRatio"), 0.72f)
+        GLES30.glUniform1f(en.loc("uHitFlash"), 0f)
+        GLES30.glUniform1f(en.loc("uDissolve"), 0f)
+        GLES30.glUniform1f(en.loc("uTelegraph"), 0.15f + 0.12f * sin(sim.menuOrbitTime * 3.0f))
+        GLES30.glUniform1i(en.loc("uStatusFlags"), 0)
+        when (sim.codexKind.id) {
+            0 -> {
+                GLES30.glUniform3f(en.loc("uBaseColor"), 0.24f, 0.15f, 0.30f)
+                GLES30.glUniform3f(en.loc("uRimColor"), 1.25f, 0.48f, 0.38f)
+                lib.squid.draw()
+            }
+            1 -> {
+                GLES30.glUniform3f(en.loc("uBaseColor"), 0.28f, 0.12f, 0.12f)
+                GLES30.glUniform3f(en.loc("uRimColor"), 1.35f, 0.32f, 0.28f)
+                lib.spider.draw()
+            }
+            else -> {
+                GLES30.glUniform3f(en.loc("uBaseColor"), 0.18f, 0.12f, 0.28f)
+                GLES30.glUniform3f(en.loc("uRimColor"), 1.05f, 0.55f, 1.5f)
+                lib.oracle.draw()
+            }
+        }
+    }
+
+    private fun rebuildRenderTargets() {
+        deleteFbos()
+        val scale = if (currentAutoRes) currentPreset.autoScale else 1.0f
+        renderW = (screenW * scale).toInt().coerceAtLeast(320)
+        renderH = (screenH * scale).toInt().coerceAtLeast(240)
+
+        val internalFmt = if (hasFloatBuffer) GLES30.GL_RGBA16F else GLES30.GL_RGBA8
+        val type = if (hasFloatBuffer) GLES30.GL_HALF_FLOAT else GLES30.GL_UNSIGNED_BYTE
+
+        // Scene HDR FBO (with automatic RGBA8 fallback if driver rejects RGBA16F)
+        if (!allocateHdrAndBloom(internalFmt, type)) {
+            hasFloatBuffer = false
+            deleteFbos()
+            allocateHdrAndBloom(GLES30.GL_RGBA8, GLES30.GL_UNSIGNED_BYTE)
+        }
+
+        // Shadow Depth FBO (tight 24u arena)
+        activeShadowSize = currentPreset.shadowSize
+        if (activeShadowSize > 0) {
+            val sf = IntArray(1)
+            val st = IntArray(1)
+            GLES30.glGenFramebuffers(1, sf, 0)
+            GLES30.glGenTextures(1, st, 0)
+            shadowFbo = sf[0]; shadowTex = st[0]
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, shadowTex)
+            GLES30.glTexImage2D(
+                GLES30.GL_TEXTURE_2D, 0, GLES30.GL_DEPTH_COMPONENT24,
+                activeShadowSize, activeShadowSize, 0,
+                GLES30.GL_DEPTH_COMPONENT, GLES30.GL_UNSIGNED_INT, null
+            )
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_NEAREST)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_NEAREST)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, shadowFbo)
+            GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_DEPTH_ATTACHMENT, GLES30.GL_TEXTURE_2D, shadowTex, 0)
+            GLES30.glDrawBuffers(1, intArrayOf(GLES30.GL_NONE), 0)
+            if (GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER) != GLES30.GL_FRAMEBUFFER_COMPLETE) {
+                GLES30.glDeleteFramebuffers(1, intArrayOf(shadowFbo), 0)
+                GLES30.glDeleteTextures(1, intArrayOf(shadowTex), 0)
+                shadowFbo = 0
+                shadowTex = 0
+                activeShadowSize = 0
+            }
+        } else {
+            shadowFbo = 0
+            shadowTex = 0
+        }
+
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+    }
+
+    private fun allocateHdrAndBloom(internalFmt: Int, type: Int): Boolean {
+        val fbos = IntArray(3)
+        val texs = IntArray(3)
+        GLES30.glGenFramebuffers(3, fbos, 0)
+        GLES30.glGenTextures(3, texs, 0)
+
+        sceneFbo = fbos[0]
+        sceneColorTex = texs[0]
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, sceneColorTex)
+        GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, internalFmt, renderW, renderH, 0, GLES30.GL_RGBA, type, null)
+        setupLinearClamp()
+
+        val rbos = IntArray(1)
+        GLES30.glGenRenderbuffers(1, rbos, 0)
+        sceneDepthRbo = rbos[0]
+        GLES30.glBindRenderbuffer(GLES30.GL_RENDERBUFFER, sceneDepthRbo)
+        GLES30.glRenderbufferStorage(GLES30.GL_RENDERBUFFER, GLES30.GL_DEPTH_COMPONENT24, renderW, renderH)
+
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, sceneFbo)
+        GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, GLES30.GL_TEXTURE_2D, sceneColorTex, 0)
+        GLES30.glFramebufferRenderbuffer(GLES30.GL_FRAMEBUFFER, GLES30.GL_DEPTH_ATTACHMENT, GLES30.GL_RENDERBUFFER, sceneDepthRbo)
+        if (GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER) != GLES30.GL_FRAMEBUFFER_COMPLETE) {
+            return false
+        }
+
+        // Bloom ping-pong FBOs (half-res)
+        val bw = (renderW / 2).coerceAtLeast(160)
+        val bh = (renderH / 2).coerceAtLeast(120)
+        bloomFboA = fbos[1]; bloomTexA = texs[1]
+        bloomFboB = fbos[2]; bloomTexB = texs[2]
+        for (pair in listOf(bloomFboA to bloomTexA, bloomFboB to bloomTexB)) {
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, pair.second)
+            GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, internalFmt, bw, bh, 0, GLES30.GL_RGBA, type, null)
+            setupLinearClamp()
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, pair.first)
+            GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, GLES30.GL_TEXTURE_2D, pair.second, 0)
+            if (GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER) != GLES30.GL_FRAMEBUFFER_COMPLETE) {
+                return false
+            }
+        }
+        return true
+    }
+
+    private fun setupLinearClamp() {
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+    }
+
+    private fun deleteFbos() {
+        val fbos = intArrayOf(sceneFbo, bloomFboA, bloomFboB, shadowFbo).filter { it != 0 }.toIntArray()
+        if (fbos.isNotEmpty()) GLES30.glDeleteFramebuffers(fbos.size, fbos, 0)
+        val texs = intArrayOf(sceneColorTex, bloomTexA, bloomTexB, shadowTex).filter { it != 0 }.toIntArray()
+        if (texs.isNotEmpty()) GLES30.glDeleteTextures(texs.size, texs, 0)
+        if (sceneDepthRbo != 0) GLES30.glDeleteRenderbuffers(1, intArrayOf(sceneDepthRbo), 0)
+        sceneFbo = 0; bloomFboA = 0; bloomFboB = 0; shadowFbo = 0
+        sceneColorTex = 0; bloomTexA = 0; bloomTexB = 0; shadowTex = 0; sceneDepthRbo = 0
+    }
+
+    private fun lerp3(a: Float, b: Float, c: Float, t: Float): Float =
+        if (t < 0.5f) a + (b - a) * (t * 2f) else b + (c - b) * ((t - 0.5f) * 2f)
+
+    fun release() {
+        deleteFbos()
+        meshes?.release()
+        textures?.release()
+        listOf(
+            progShadow, progSky, progFloor, progArena, progEnemy, progWeapon,
+            progEmissive, progShaft, progBloomExtract, progBloomBlur, progComposite
+        ).forEach { it?.release() }
+    }
+}
