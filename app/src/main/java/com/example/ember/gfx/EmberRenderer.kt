@@ -357,8 +357,9 @@ class EmberRenderer(
                 markers = ArrayList(8)
                 for (i in 0 until GameSimulation.MAX_ENEMIES) {
                     if (!sim.eActive[i] || sim.eDissolve[i] > 0f) continue
-                    val isBoss = sim.eKind[i] == EnemyKind.ARCHON.id
-                    val isElite = sim.eElite[i] != 0 && !isBoss
+                    val enemyKind = EnemyKind.entries[sim.eKind[i]]
+                    val isBoss = enemyKind.isBoss
+                    val isElite = sim.eElite[i] != EliteAffix.NONE.ordinal && !isBoss
                     val telegraphing = sim.eTelegraph[i] > 0.35f
                     if (!isElite && !telegraphing) continue
                     val topOffset = when (sim.eKind[i]) {
@@ -366,6 +367,10 @@ class EmberRenderer(
                         EnemyKind.SPIDER.id -> 1.25f
                         EnemyKind.ORACLE.id -> 2.15f
                         EnemyKind.CULTIST.id -> 2.05f
+                        EnemyKind.BRUTE.id, EnemyKind.MORTAR.id -> 1.9f
+                        EnemyKind.WRAITH.id -> 2.1f
+                        EnemyKind.RIFTWEAVER.id -> 2.3f
+                        EnemyKind.GATEKEEPER.id -> 3.6f
                         else -> 3.6f
                     }
                     if (projectWorldToScreen(sim.eX[i], sim.eY[i] + topOffset, sim.eZ[i])) {
@@ -496,11 +501,17 @@ class EmberRenderer(
             Matrix.multiplyMM(lightMVP, 0, lightVP, 0, modelM, 0)
             GLES30.glUniformMatrix4fv(locMvp, 1, false, lightMVP, 0)
             when (sim.eKind[i]) {
-                0 -> lib.squid.draw()
-                1 -> lib.spider.draw()
-                2 -> lib.oracle.draw()
-                3 -> lib.cultist.draw()
-                else -> lib.archon.draw()
+                EnemyKind.SQUID.id -> lib.squid.draw()
+                EnemyKind.SPIDER.id -> lib.spider.draw()
+                EnemyKind.ORACLE.id -> lib.oracle.draw()
+                EnemyKind.CULTIST.id -> lib.cultist.draw()
+                EnemyKind.ARCHON.id -> lib.archon.draw()
+                EnemyKind.BRUTE.id -> lib.brute.draw()
+                EnemyKind.WRAITH.id -> lib.wraith.draw()
+                EnemyKind.MORTAR.id -> lib.mortar.draw()
+                EnemyKind.RIFTWEAVER.id -> lib.riftweaver.draw()
+                EnemyKind.GATEKEEPER.id -> lib.gatekeeper.draw()
+                else -> lib.squid.draw()
             }
         }
     }
@@ -739,11 +750,14 @@ class EmberRenderer(
 
         for (i in 0 until GameSimulation.MAX_ENEMIES) {
             if (!sim.eActive[i]) continue
-            val kind = sim.eKind[i]
-            val elite = EliteAffix.entries[sim.eElite[i]]
+            val kindId = sim.eKind[i]
+            val kind = EnemyKind.entries[kindId]
+            val elite = EliteAffix.entries.getOrElse(sim.eElite[i]) { EliteAffix.NONE }
             val scale = when {
-                kind == 4 -> 1.18f + if (sim.eBossPhase[i] == 2) 0.12f else 0f
+                kind.isBoss -> (if (kind == EnemyKind.GATEKEEPER) 1.14f else 1.18f) + if (sim.eBossPhase[i] == 2) 0.12f else 0f
                 elite != EliteAffix.NONE -> 1.24f
+                kind == EnemyKind.BRUTE -> 1.12f
+                kind == EnemyKind.MORTAR -> 0.96f
                 else -> 1.0f
             }
 
@@ -754,16 +768,23 @@ class EmberRenderer(
             GLES30.glUniformMatrix4fv(en.loc("uModel"), 1, false, modelM, 0)
 
             // Distinct high-contrast color coding + grayscale rim separation
-            when (kind) {
-                0 -> GLES30.glUniform3f(en.loc("uBaseColor"), 0.22f, 0.14f, 0.28f) // Squid
-                1 -> GLES30.glUniform3f(en.loc("uBaseColor"), 0.26f, 0.12f, 0.12f) // Spider
-                2 -> GLES30.glUniform3f(en.loc("uBaseColor"), 0.16f, 0.12f, 0.26f) // Oracle
-                3 -> GLES30.glUniform3f(en.loc("uBaseColor"), 0.24f, 0.10f, 0.28f) // Cultist
-                else -> GLES30.glUniform3f(en.loc("uBaseColor"), 0.18f, 0.08f, 0.14f) // Archon Boss
+            when (kindId) {
+                EnemyKind.SQUID.id -> GLES30.glUniform3f(en.loc("uBaseColor"), 0.22f, 0.14f, 0.28f)
+                EnemyKind.SPIDER.id -> GLES30.glUniform3f(en.loc("uBaseColor"), 0.26f, 0.12f, 0.12f)
+                EnemyKind.ORACLE.id -> GLES30.glUniform3f(en.loc("uBaseColor"), 0.16f, 0.12f, 0.26f)
+                EnemyKind.CULTIST.id -> GLES30.glUniform3f(en.loc("uBaseColor"), 0.24f, 0.10f, 0.28f)
+                EnemyKind.ARCHON.id -> GLES30.glUniform3f(en.loc("uBaseColor"), 0.18f, 0.08f, 0.14f)
+                EnemyKind.BRUTE.id -> GLES30.glUniform3f(en.loc("uBaseColor"), 0.26f, 0.22f, 0.18f)
+                EnemyKind.WRAITH.id -> GLES30.glUniform3f(en.loc("uBaseColor"), 0.11f, 0.18f, 0.30f)
+                EnemyKind.MORTAR.id -> GLES30.glUniform3f(en.loc("uBaseColor"), 0.22f, 0.18f, 0.11f)
+                EnemyKind.RIFTWEAVER.id -> GLES30.glUniform3f(en.loc("uBaseColor"), 0.20f, 0.08f, 0.32f)
+                EnemyKind.GATEKEEPER.id -> GLES30.glUniform3f(en.loc("uBaseColor"), 0.22f, 0.17f, 0.11f)
             }
-            if (kind == 4) {
+            if (kind.isBoss) {
                 if (sim.eBossPhase[i] == 2) {
                     GLES30.glUniform3f(en.loc("uRimColor"), 2.15f, 0.42f, 0.26f)
+                } else if (kind == EnemyKind.GATEKEEPER) {
+                    GLES30.glUniform3f(en.loc("uRimColor"), 0.32f, 1.62f, 1.9f)
                 } else {
                     GLES30.glUniform3f(en.loc("uRimColor"), 1.95f, 1.32f, 0.36f)
                 }
@@ -773,10 +794,15 @@ class EmberRenderer(
                 val b = (elite.colorHex and 0xFF) / 255f
                 GLES30.glUniform3f(en.loc("uRimColor"), r * 1.45f, g * 1.45f, b * 1.45f)
             } else {
-                when (kind) {
-                    0 -> GLES30.glUniform3f(en.loc("uRimColor"), 1.0f, 0.42f, 0.36f)
-                    1 -> GLES30.glUniform3f(en.loc("uRimColor"), 1.15f, 0.32f, 0.28f)
-                    2 -> GLES30.glUniform3f(en.loc("uRimColor"), 0.92f, 0.48f, 1.35f)
+                when (kindId) {
+                    EnemyKind.SQUID.id -> GLES30.glUniform3f(en.loc("uRimColor"), 1.0f, 0.42f, 0.36f)
+                    EnemyKind.SPIDER.id -> GLES30.glUniform3f(en.loc("uRimColor"), 1.15f, 0.32f, 0.28f)
+                    EnemyKind.ORACLE.id -> GLES30.glUniform3f(en.loc("uRimColor"), 0.92f, 0.48f, 1.35f)
+                    EnemyKind.CULTIST.id -> GLES30.glUniform3f(en.loc("uRimColor"), 1.25f, 0.52f, 1.65f)
+                    EnemyKind.BRUTE.id -> GLES30.glUniform3f(en.loc("uRimColor"), 1.52f, 0.82f, 0.34f)
+                    EnemyKind.WRAITH.id -> GLES30.glUniform3f(en.loc("uRimColor"), 0.36f, 1.10f, 1.7f)
+                    EnemyKind.MORTAR.id -> GLES30.glUniform3f(en.loc("uRimColor"), 1.95f, 0.52f, 0.18f)
+                    EnemyKind.RIFTWEAVER.id -> GLES30.glUniform3f(en.loc("uRimColor"), 1.3f, 0.4f, 1.9f)
                     else -> GLES30.glUniform3f(en.loc("uRimColor"), 1.25f, 0.52f, 1.65f)
                 }
             }
@@ -787,12 +813,18 @@ class EmberRenderer(
             GLES30.glUniform1f(en.loc("uPulsePhase"), sim.ePulsePhase[i])
             GLES30.glUniform1i(en.loc("uStatusFlags"), sim.eStatus[i])
 
-            when (kind) {
-                0 -> lib.squid.draw()
-                1 -> lib.spider.draw()
-                2 -> lib.oracle.draw()
-                3 -> lib.cultist.draw()
-                else -> lib.archon.draw()
+            when (kindId) {
+                EnemyKind.SQUID.id -> lib.squid.draw()
+                EnemyKind.SPIDER.id -> lib.spider.draw()
+                EnemyKind.ORACLE.id -> lib.oracle.draw()
+                EnemyKind.CULTIST.id -> lib.cultist.draw()
+                EnemyKind.ARCHON.id -> lib.archon.draw()
+                EnemyKind.BRUTE.id -> lib.brute.draw()
+                EnemyKind.WRAITH.id -> lib.wraith.draw()
+                EnemyKind.MORTAR.id -> lib.mortar.draw()
+                EnemyKind.RIFTWEAVER.id -> lib.riftweaver.draw()
+                EnemyKind.GATEKEEPER.id -> lib.gatekeeper.draw()
+                else -> lib.squid.draw()
             }
         }
     }
@@ -824,6 +856,35 @@ class EmberRenderer(
                 GLES30.glUniform4f(locCol, 1.0f * boost, 0.72f * boost, 0.22f * boost, 1f)
             }
             lib.gem.draw()
+        }
+
+        // Hazard telegraphs and temporary obstructions: thick rings pulse before impact.
+        for (i in 0 until GameSimulation.MAX_HAZARDS) {
+            if (!sim.hActive[i]) continue
+            val warning = sim.hTimer[i] > 0f
+            val pulse = if (warning) 1f + (1f - (sim.hTimer[i] / 1.05f).coerceIn(0f, 1f)) * 0.13f else 1f
+            Matrix.setIdentityM(modelM, 0)
+            Matrix.translateM(modelM, 0, sim.hX[i], 0.075f, sim.hZ[i])
+            Matrix.rotateM(modelM, 0, Math.toDegrees(sim.hAngle[i].toDouble()).toFloat(), 0f, 1f, 0f)
+            Matrix.scaleM(modelM, 0, sim.hRadius[i] * pulse, 1f, sim.hRadius[i] * pulse)
+            Matrix.multiplyMM(mvpM, 0, viewProjM, 0, modelM, 0)
+            GLES30.glUniformMatrix4fv(locMvp, 1, false, mvpM, 0)
+            when (sim.hType[i]) {
+                0 -> GLES30.glUniform4f(locCol, 2.4f, 0.22f, 0.12f, 1f)
+                1 -> GLES30.glUniform4f(locCol, 1.42f, 0.20f, 2.3f, 1f)
+                else -> GLES30.glUniform4f(locCol, 0.22f, 1.75f, 1.9f, 1f)
+            }
+            lib.hazardRing.draw()
+            if (!warning && sim.hType[i] != 0) {
+                Matrix.setIdentityM(modelM, 0)
+                Matrix.translateM(modelM, 0, sim.hX[i], 0.08f, sim.hZ[i])
+                Matrix.rotateM(modelM, 0, Math.toDegrees(sim.hAngle[i].toDouble()).toFloat(), 0f, 1f, 0f)
+                Matrix.scaleM(modelM, 0, 0.62f, 0.76f, 0.62f)
+                Matrix.multiplyMM(mvpM, 0, viewProjM, 0, modelM, 0)
+                GLES30.glUniformMatrix4fv(locMvp, 1, false, mvpM, 0)
+                GLES30.glUniform4f(locCol, if (sim.hType[i] == 1) 1.45f else 0.25f, 0.20f, 2.15f, 1f)
+                lib.hazardSpire.draw()
+            }
         }
 
         // High-contrast HDR Projectiles
@@ -983,34 +1044,62 @@ class EmberRenderer(
         GLES30.glUniform1f(en.loc("uTelegraph"), 0.15f + 0.12f * sin(sim.menuOrbitTime * 3.0f))
         GLES30.glUniform1i(en.loc("uStatusFlags"), 0)
         when (sim.codexKind.id) {
-            0 -> {
+            EnemyKind.SQUID.id -> {
                 GLES30.glUniform3f(en.loc("uBaseColor"), 0.24f, 0.15f, 0.30f)
                 GLES30.glUniform3f(en.loc("uRimColor"), 1.25f, 0.48f, 0.38f)
                 lib.squid.draw()
             }
-            1 -> {
+            EnemyKind.SPIDER.id -> {
                 GLES30.glUniform3f(en.loc("uBaseColor"), 0.28f, 0.12f, 0.12f)
                 GLES30.glUniform3f(en.loc("uRimColor"), 1.35f, 0.32f, 0.28f)
                 lib.spider.draw()
             }
-            2 -> {
+            EnemyKind.ORACLE.id -> {
                 GLES30.glUniform3f(en.loc("uBaseColor"), 0.18f, 0.12f, 0.28f)
                 GLES30.glUniform3f(en.loc("uRimColor"), 1.05f, 0.55f, 1.5f)
                 lib.oracle.draw()
             }
-            3 -> {
+            EnemyKind.CULTIST.id -> {
                 GLES30.glUniform3f(en.loc("uBaseColor"), 0.24f, 0.10f, 0.28f)
                 GLES30.glUniform3f(en.loc("uRimColor"), 1.25f, 0.52f, 1.65f)
                 lib.cultist.draw()
             }
-            else -> {
+            EnemyKind.ARCHON.id -> {
                 Matrix.scaleM(modelM, 0, 0.55f, 0.55f, 0.55f)
                 GLES30.glUniformMatrix4fv(en.loc("uModel"), 1, false, modelM, 0)
                 GLES30.glUniform3f(en.loc("uBaseColor"), 0.18f, 0.08f, 0.14f)
                 GLES30.glUniform3f(en.loc("uRimColor"), 1.95f, 1.32f, 0.36f)
                 lib.archon.draw()
             }
+            EnemyKind.BRUTE.id -> {
+                GLES30.glUniform3f(en.loc("uBaseColor"), 0.26f, 0.22f, 0.18f)
+                GLES30.glUniform3f(en.loc("uRimColor"), 1.52f, 0.82f, 0.34f)
+                lib.brute.draw()
+            }
+            EnemyKind.WRAITH.id -> {
+                GLES30.glUniform3f(en.loc("uBaseColor"), 0.11f, 0.18f, 0.30f)
+                GLES30.glUniform3f(en.loc("uRimColor"), 0.36f, 1.10f, 1.7f)
+                lib.wraith.draw()
+            }
+            EnemyKind.MORTAR.id -> {
+                GLES30.glUniform3f(en.loc("uBaseColor"), 0.22f, 0.18f, 0.11f)
+                GLES30.glUniform3f(en.loc("uRimColor"), 1.95f, 0.52f, 0.18f)
+                lib.mortar.draw()
+            }
+            EnemyKind.RIFTWEAVER.id -> {
+                GLES30.glUniform3f(en.loc("uBaseColor"), 0.20f, 0.08f, 0.32f)
+                GLES30.glUniform3f(en.loc("uRimColor"), 1.3f, 0.4f, 1.9f)
+                lib.riftweaver.draw()
+            }
+            EnemyKind.GATEKEEPER.id -> {
+                Matrix.scaleM(modelM, 0, 0.74f, 0.74f, 0.74f)
+                GLES30.glUniformMatrix4fv(en.loc("uModel"), 1, false, modelM, 0)
+                GLES30.glUniform3f(en.loc("uBaseColor"), 0.22f, 0.17f, 0.11f)
+                GLES30.glUniform3f(en.loc("uRimColor"), 0.32f, 1.62f, 1.9f)
+                lib.gatekeeper.draw()
+            }
         }
+
     }
 
     private fun rebuildRenderTargets() {
