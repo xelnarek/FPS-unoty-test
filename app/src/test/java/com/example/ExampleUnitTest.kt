@@ -132,4 +132,34 @@ class ExampleUnitTest {
         assertEquals(GameMode.PLAYING, sim.mode)
     }
 
+
+    @Test
+    fun weaponImpactAndChromaticAberrationTriggerAndDecay() {
+        val sim = GameSimulation(audio = AudioEngine3D(), onRunFinished = {})
+        sim.startRun(instant = true)
+        assertEquals(0f, sim.weaponImpactIntensity, 0.001f)
+
+        // Void Lance alt-fire emits a visible violet impact response.
+        sim.settings = sim.settings.copy(selectedWeaponId = WeaponDef.VOID_LANCE.id)
+        sim.altFireCharge = 1f
+        sim.input.altFirePressed = true
+        sim.step(1f / 60f)
+
+        assertTrue("Expected impact intensity after Void Lance alt-fire", sim.weaponImpactIntensity > 0.5f)
+        assertTrue("Expected chromatic aberration with the impact", sim.chromaticAberration > 0.25f)
+        assertTrue("Expected populated HDR impact tint", sim.weaponImpactColorB > 0.5f)
+
+        repeat(45) { sim.step(1f / 30f) }
+        assertTrue("Expected impact intensity to decay", sim.weaponImpactIntensity < 0.05f)
+        assertTrue("Expected chromatic aberration to decay", sim.chromaticAberration < 0.05f)
+
+        sim.ultCharge = 1f
+        sim.input.ultPressed = true
+        sim.step(1f / 60f)
+        assertTrue(
+            "Expected Ultimate to trigger impact and chromatic shock",
+            sim.weaponImpactIntensity > 0.5f && sim.chromaticAberration > 0.4f
+        )
+    }
+
 }
