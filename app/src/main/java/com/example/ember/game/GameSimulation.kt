@@ -12,6 +12,8 @@ import com.example.ember.model.GameSettings
 import com.example.ember.model.HudSnapshot
 import com.example.ember.model.MetaUpgrade
 import com.example.ember.model.PlayerClass
+import com.example.ember.model.altFireDescription
+import com.example.ember.model.altFireName
 import com.example.ember.model.RadarBlipHud
 import com.example.ember.model.RunResult
 import com.example.ember.model.StatusFlags
