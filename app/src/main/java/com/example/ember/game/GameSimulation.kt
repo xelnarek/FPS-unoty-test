@@ -1013,7 +1013,8 @@ class GameSimulation(
         val normWishZ = if (wishLen > 0.001f) wishZ / max(1f, wishLen) else 0f
 
         val penitentHaste = if (settings.selectedClass == PlayerClass.PENITENT && shield <= 1f) 1.15f else 1f
-        val speed = settings.selectedClass.moveSpeed * moveMult * penitentHaste *
+        val phaseStride = if (phaseStep && dashTimer > 0f) 1.18f else 1f
+        val speed = settings.selectedClass.moveSpeed * moveMult * penitentHaste * phaseStride *
             (1f + (tempoMultiplier - 1f) * 0.25f) *
             (if (ultActiveTimer > 0f) 1.25f else 1f) *
             (if (frenzyTimer > 0f) 1.20f else 1f)
@@ -1022,7 +1023,11 @@ class GameSimulation(
             dashBufferTimer = 0f
             dashTimer = 0.19f
             dashCooldown = dashCooldownBase
-            invulnTimer = max(invulnTimer, 0.28f)
+            invulnTimer = max(invulnTimer, if (phaseStep) 0.46f else 0.28f)
+            if (phaseStep) {
+                triggerRipple(px, pz, 0.25f, 1.7f, 2.2f, 0.85f)
+                spawnBurst(px, 0.6f, pz, 8, 0.2f, 1.5f, 2.2f, 5f)
+            }
             if (wishLen > 0.05f) {
                 dashDirX = wishX / wishLen
                 dashDirZ = wishZ / wishLen
@@ -2486,7 +2491,7 @@ class GameSimulation(
                             spawnChainSpark(e, pDmg[i] * 0.45f)
                         }
                         if (slowOnHit) {
-                            eSlowTimer[e] = 2.4f
+                            eSlowTimer[e] = 2.4f * slowDurationMult
                             eStatus[e] = eStatus[e] or StatusFlags.SLOWED.bit
                         }
                         if (markOnHit || pHoming[i]) {
@@ -2560,6 +2565,7 @@ class GameSimulation(
         val heraldBonus = if (isMiniBossTarget) 1f + bestiaryTier(EnemyKind.HERALD) * 0.08f else 1f
         val archonBonus = if (kindObj == EnemyKind.ARCHON) 1f + bestiaryTier(EnemyKind.ARCHON) * 0.07f else 1f
         val gatekeeperBonus = if (kindObj == EnemyKind.GATEKEEPER) 1f + bestiaryTier(EnemyKind.GATEKEEPER) * 0.08f else 1f
+        val hunterBonus = if (hunterInstinct && isEliteTarget) 1.18f else 1f
         val titanBonus = if (isEliteTarget && titanSlayer) 1.28f else 1f
         val execMarkBonus = if (isEliteTarget && hasArtifact(Artifact.EXECUTIONER_MARK)) 1.25f else 1f
         val oracleCritBonus = bestiaryTier(EnemyKind.ORACLE) * 0.05f + critBonusMult
@@ -2568,7 +2574,7 @@ class GameSimulation(
             (if (settings.selectedClass == PlayerClass.LANCER) 2.0f else 1.38f) + oracleCritBonus
         } else 1f
         val execMult = if (executeLowHp && eHp[idx] < eMaxHp[idx] * 0.22f) 1.55f else 1f
-        val finalDmg = baseAmount * critMult * execMult * squidBonus * juggBonus * heraldBonus * archonBonus * gatekeeperBonus * titanBonus * execMarkBonus
+        val finalDmg = baseAmount * critMult * execMult * squidBonus * juggBonus * heraldBonus * archonBonus * gatekeeperBonus * hunterBonus * titanBonus * execMarkBonus
         eHp[idx] -= finalDmg
         eHitFlash[idx] = 1f
         hitMarker = 1f
@@ -2699,8 +2705,8 @@ class GameSimulation(
                 audio.playEnemyDeath(stereoPan(eX[idx], eZ[idx]), false)
                 spawnBurst(eX[idx], eY[idx], eZ[idx], 15, 1.9f, 0.65f, 0.2f, 8.2f)
                 val gemCount = when (kindObj) {
-                    EnemyKind.JUGGERNAUT, EnemyKind.SENTINEL -> 3
-                    EnemyKind.ORACLE, EnemyKind.CULTIST, EnemyKind.WRAITH, EnemyKind.SERAPH -> 2
+                    EnemyKind.JUGGERNAUT, EnemyKind.SENTINEL, EnemyKind.MORTAR, EnemyKind.RIFTWEAVER, EnemyKind.HARPOONER -> 3
+                    EnemyKind.ORACLE, EnemyKind.CULTIST, EnemyKind.WRAITH, EnemyKind.SERAPH, EnemyKind.SAPPER -> 2
                     else -> 1
                 } + if (currentMutator == ArenaMutator.ELITE_SWARM) 1 else 0
                 for (g in 0 until gemCount) {
@@ -2779,11 +2785,12 @@ class GameSimulation(
         if (shield <= 0f) {
             mode = GameMode.DEAD
             narrate("Otchłań pochłonęła kolejnego wędrowca. Powstań ponownie.", urgent = true, duration = 4.2f)
-            val archonBonusShards = bossesKilled * bestiaryTier(EnemyKind.ARCHON) * 12
+            val archonBonusShards = runKillsByKind[EnemyKind.ARCHON.id] * bestiaryTier(EnemyKind.ARCHON) * 12
+            val gatekeeperBonusShards = runKillsByKind[EnemyKind.GATEKEEPER.id] * bestiaryTier(EnemyKind.GATEKEEPER) * 18
             val cultistShardMult = 1f + bestiaryTier(EnemyKind.CULTIST) * 0.06f
             val greedShardMult = 1f + metaRank(MetaUpgrade.GREED_SHARDS) * 0.12f
             val baseShards = (kills * 2 + elitesKilled * 14 + bossesKilled * 60 + wave * 6 + (maxStreak / 2) + contractShardsBonus).coerceAtLeast(10)
-            val shardsEarned = ((baseShards + archonBonusShards) * cultistShardMult * greedShardMult * settings.difficulty.shardMult).toInt()
+            val shardsEarned = ((baseShards + archonBonusShards + gatekeeperBonusShards) * cultistShardMult * greedShardMult * settings.difficulty.shardMult).toInt()
 
             val runKillsMap = mutableMapOf<String, Int>()
             val newTiers = mutableListOf<String>()
@@ -3437,7 +3444,7 @@ class GameSimulation(
             threatArcAngleRad = threatArcAngle,
             threatArcStrength = if (settings.threatArc) threatArcStrength else 0f,
             bossActive = bValid,
-            bossName = if (bValid) "ARCHON ZAĆMIENIA · FAZA ${eBossPhase[bIdx]}" else "",
+            bossName = if (bValid) "${EnemyKind.entries.getOrElse(eKind[bIdx]) { EnemyKind.ARCHON }.title.uppercase()} · FAZA ${eBossPhase[bIdx]}" else "",
             bossHpRatio = if (bValid) (eHp[bIdx] / max(1f, eMaxHp[bIdx])).coerceIn(0f, 1f) else 0f,
             bossPhase = if (bValid) eBossPhase[bIdx] else 1,
             miniBossActive = mbValid && !bValid,
