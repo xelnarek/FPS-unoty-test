@@ -65,5 +65,20 @@
     <string name="opt_motion_blur_intensity">Intensywność rozmycia</string>
     <string name="opt_aces_exposure">Ekspozycja ACES</string>
     <string name="opt_aces_contrast">Kontrast kinowy ACES</string>
+    <string name="opt_dof">Głębia ostrości (Depth-of-Field)</string>
+    <string name="opt_dof_strength">Moc rozmycia tła DOF</string>
     <string name="opt_reset_postprocess">Domyślne post-processing</string>
+    <string name="btn_inspect">PRZEGLĄD</string>
+    <string name="cd_inspect">Obejrzyj broń i runy</string>
+    <string name="opt_controls_title">UKŁAD I ROZMIAR PRZYCISKÓW HUD</string>
+    <string name="opt_button_scale">Skala przycisków akcji</string>
+    <string name="opt_stick_scale">Skala drążka ruchu</string>
+    <string name="opt_fire_offset">Przesunięcie przycisku ognia</string>
+    <string name="opt_action_offset">Przesunięcie panelu akcji</string>
+    <string name="opt_reset_controls">Domyślny układ przycisków</string>
+    <string name="altar_tab_blessings">BŁOGOSŁAWIEŃSTWA</string>
+    <string name="altar_tab_forge">KUŹNIA EWOLUCJI</string>
+    <string name="altar_forge_title">RUNICZNA KUŹNIA EWOLUCJI</string>
+    <string name="altar_forge_desc">Przekuwaj Odłamki Popiołu w stałe Runy Katalizatora, faworyzujące synergie i unikalne mechaniki broni.</string>
+    <string name="altar_rune_forged">PRZEKUTA</string>
 </resources>

@@ -828,6 +828,53 @@ data class UpgradeOption(
     val rarity: UpgradeRarity = UpgradeRarity.COMMON
 )
 
+enum class ForgedRune(
+    val title: String,
+    val subtitle: String,
+    val cost: Int,
+    val targetWeapon: WeaponDef,
+    val synergyName: String,
+    val bonusDesc: String,
+    val accentHex: Long
+) {
+    BLOOD_LANCE(
+        "Runa Krwawej Lancy", "Katalizator Lancy i Pustki",
+        75, WeaponDef.VOID_LANCE, "Lanca Przeznaczenia",
+        "+15% startowych obrażeń Lancy i faworyzacja ewolucji Przebicia",
+        0xFF2DCAD9
+    ),
+    BELL_RESONANCE(
+        "Runa Rezonansu Dzwonu", "Katalizator Fal Dźwiękowych",
+        85, WeaponDef.BELL_CANTOR, "Sąd Dzwonu",
+        "+20% obszaru fali Dzwonu i startowe odnowienie −1.5 s",
+        0xFFC77DFF
+    ),
+    EMBER_TYPHOON(
+        "Runa Burzy Żaru", "Katalizator Relikwii Płomienia",
+        70, WeaponDef.RELIC_RIFLE, "Płomień Szlaku",
+        "+1 pocisk na serię i natychmiastowy bonus do Żaru Serii",
+        0xFFE89B3C
+    ),
+    ECLIPSE_NOVA(
+        "Runa Zaćmienia Gwiazd", "Katalizator Złotych Promieni",
+        80, WeaponDef.SUNBURST_CARBINE, "Nocne Zaćmienie",
+        "+2 samonaprowadzające groty przy wystrzale Alt-Ognia",
+        0xFFFFC86B
+    ),
+    MORTAR_PENITENCE(
+        "Runa Pokuty Moździerza", "Katalizator Ciężkiego Wybuchu",
+        90, WeaponDef.BLOOD_MORTAR, "Krwawy Zmierzch",
+        "+35% promienia wybuchu pocisków i spowolnienie trafionych wrogów",
+        0xFFE83340
+    ),
+    BASTION_AEGIS(
+        "Runa Egidy Bastionu", "Katalizator Tarczy Bazaltu",
+        85, WeaponDef.BASTION_STAFF, "Nieśmiertelny Bastion",
+        "Pociski Alt-Egidy odbijają 100% wrogiego ognia i natychmiast ładują tarczę",
+        0xFF39D2C0
+    )
+}
+
 data class GameSettings(
     val quality: QualityPreset = QualityPreset.HIGH,
     val arena: ArenaType = ArenaType.CATHEDRAL,
@@ -857,7 +904,13 @@ data class GameSettings(
     val motionBlurEnabled: Boolean = false,
     val motionBlurIntensity: Float = 0.50f,
     val acesExposure: Float = 1.0f,
-    val acesContrast: Float = 1.0f
+    val acesContrast: Float = 1.0f,
+    val dofEnabled: Boolean = true,
+    val dofStrength: Float = 0.50f,
+    val hudButtonScale: Float = 1.0f,
+    val stickScale: Float = 1.0f,
+    val fireButtonOffsetDp: Float = 0f,
+    val actionButtonsOffsetDp: Float = 0f
 ) {
     fun effectiveWeapon(): WeaponDef =
         if (selectedWeaponId in 0 until WeaponDef.entries.size) {
@@ -882,7 +935,8 @@ data class UserProfile(
     val introSeen: Boolean = false,
     val classMastery: Map<String, Int> = emptyMap(),
     val bestiaryKills: Map<String, Int> = emptyMap(),
-    val discoveredArtifacts: Set<String> = emptySet()
+    val discoveredArtifacts: Set<String> = emptySet(),
+    val forgedRunes: Set<String> = emptySet()
 ) {
     fun metaRank(u: MetaUpgrade): Int = (metaRanks[u.name] ?: 0).coerceIn(0, u.maxRank)
     fun masteryXp(pc: PlayerClass): Int = classMastery[pc.name] ?: 0
@@ -891,6 +945,7 @@ data class UserProfile(
     fun bestiaryTier(k: EnemyKind): Int = k.bestiaryTierFor(bestiaryCount(k))
     fun bestiaryNextTarget(k: EnemyKind): Int = k.bestiaryNextTargetFor(bestiaryCount(k))
     fun isArtifactDiscovered(a: Artifact): Boolean = a.name in discoveredArtifacts || a.title in discoveredArtifacts
+    fun isRuneForged(r: ForgedRune): Boolean = r.name in forgedRunes
 }
 
 data class DamageNumberHud(
@@ -1020,6 +1075,8 @@ data class HudSnapshot(
     val altFireDescription: String = "",
     val worldEventLabel: String = "",
     val worldEventProgress: Float = 0f,
+    val isInspecting: Boolean = false,
+    val inspectProgress: Float = 0f,
     val activeWeaponColorHex: Long = 0xFFE89B3C,
     val dmgMultEffective: Float = 1f,
     val shotsPerSecEffective: Float = 1f,

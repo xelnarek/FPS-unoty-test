@@ -143,6 +143,21 @@ class ProfileStore(private val context: Context) {
         return Result.success(updated)
     }
 
+    fun forgeRune(current: UserProfile, rune: com.example.ember.model.ForgedRune): Result<UserProfile> {
+        if (rune.name in current.forgedRunes) {
+            return Result.failure(IllegalStateException("Runa została już przekuta."))
+        }
+        if (current.ashShards < rune.cost) {
+            return Result.failure(IllegalStateException("Potrzeba ${rune.cost} Odłamków Popiołu."))
+        }
+        val updated = current.copy(
+            ashShards = current.ashShards - rune.cost,
+            forgedRunes = current.forgedRunes + rune.name
+        )
+        save(updated, keepBackup = true)
+        return Result.success(updated)
+    }
+
     fun hasPreviousBackup(): Boolean = backupFile.exists()
 
     fun restorePreviousProfile(): Result<UserProfile> {
@@ -207,6 +222,10 @@ class ProfileStore(private val context: Context) {
             put("v", 3)
             put("bestTimeSec", profile.bestTimeSec.toDouble())
             put("bestKills", profile.bestKills)
+            val artifactsJson = JSONArray()
+            profile.discoveredArtifacts.forEach { artifactsJson.put(it) }
+            val forgedRunesJson = JSONArray()
+            profile.forgedRunes.forEach { forgedRunesJson.put(it) }
             put("bestStreak", profile.bestStreak)
             put("totalRuns", profile.totalRuns)
             put("lastSeed", profile.lastSeed)
@@ -219,6 +238,7 @@ class ProfileStore(private val context: Context) {
             put("classMastery", masteryJson)
             put("bestiaryKills", bestiaryJson)
             put("discoveredArtifacts", artifactsJson)
+            put("forgedRunes", forgedRunesJson)
             put("settings", JSONObject().apply {
                 put("quality", s.quality.name)
                 put("arena", s.arena.name)
@@ -249,6 +269,12 @@ class ProfileStore(private val context: Context) {
                 put("motionBlurIntensity", s.motionBlurIntensity.toDouble())
                 put("acesExposure", s.acesExposure.toDouble())
                 put("acesContrast", s.acesContrast.toDouble())
+                put("dofEnabled", s.dofEnabled)
+                put("dofStrength", s.dofStrength.toDouble())
+                put("hudButtonScale", s.hudButtonScale.toDouble())
+                put("stickScale", s.stickScale.toDouble())
+                put("fireButtonOffsetDp", s.fireButtonOffsetDp.toDouble())
+                put("actionButtonsOffsetDp", s.actionButtonsOffsetDp.toDouble())
             })
         }.toString()
     }
@@ -322,7 +348,13 @@ class ProfileStore(private val context: Context) {
                 motionBlurEnabled = sObj.optBoolean("motionBlurEnabled", false),
                 motionBlurIntensity = sObj.optDouble("motionBlurIntensity", 0.50).toFloat().coerceIn(0f, 1.5f),
                 acesExposure = sObj.optDouble("acesExposure", 1.0).toFloat().coerceIn(0.4f, 2.5f),
-                acesContrast = sObj.optDouble("acesContrast", 1.0).toFloat().coerceIn(0.5f, 2.0f)
+                acesContrast = sObj.optDouble("acesContrast", 1.0).toFloat().coerceIn(0.5f, 2.0f),
+                dofEnabled = sObj.optBoolean("dofEnabled", true),
+                dofStrength = sObj.optDouble("dofStrength", 0.50).toFloat().coerceIn(0f, 1.5f),
+                hudButtonScale = sObj.optDouble("hudButtonScale", 1.0).toFloat().coerceIn(0.75f, 1.4f),
+                stickScale = sObj.optDouble("stickScale", 1.0).toFloat().coerceIn(0.75f, 1.4f),
+                fireButtonOffsetDp = sObj.optDouble("fireButtonOffsetDp", 0.0).toFloat().coerceIn(-50f, 50f),
+                actionButtonsOffsetDp = sObj.optDouble("actionButtonsOffsetDp", 0.0).toFloat().coerceIn(-50f, 50f)
             )
         } else {
             GameSettings()
@@ -333,6 +365,14 @@ class ProfileStore(private val context: Context) {
             for (idx in 0 until artifactsArr.length()) {
                 val item = artifactsArr.optString(idx, "")
                 if (item.isNotBlank()) discoveredSet.add(item)
+            }
+        }
+        val runesArr = root.optJSONArray("forgedRunes")
+        val forgedSet = mutableSetOf<String>()
+        if (runesArr != null) {
+            for (idx in 0 until runesArr.length()) {
+                val item = runesArr.optString(idx, "")
+                if (item.isNotBlank()) forgedSet.add(item)
             }
         }
         return UserProfile(
@@ -350,7 +390,8 @@ class ProfileStore(private val context: Context) {
             introSeen = root.optBoolean("introSeen", false),
             classMastery = masteryMap,
             bestiaryKills = bestiaryMap,
-            discoveredArtifacts = discoveredSet
+            discoveredArtifacts = discoveredSet,
+            forgedRunes = forgedSet
         )
     }
 
