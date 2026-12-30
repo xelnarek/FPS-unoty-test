@@ -1433,6 +1433,118 @@ class GameSimulation(
         }
     }
 
+    private fun updateWorldEvents(dt: Float) {
+        if (eventRemaining > 0f) {
+            eventRemaining = max(0f, eventRemaining - dt)
+            worldEventProgress = (eventRemaining / 15f).coerceIn(0f, 1f)
+            eventSpawnTimer -= dt
+            if (eventSpawnTimer <= 0f) {
+                when (eventType) {
+                    0 -> {
+                        val ox = px + (randFloat() - 0.5f) * 13f
+                        val oz = pz + (randFloat() - 0.5f) * 13f
+                        spawnHazard(ox, oz, 2.4f + randFloat() * 0.8f, 0)
+                        eventSpawnTimer = 2.0f
+                    }
+                    1 -> {
+                        if (activeEnemyCount < 18) spawnRandomEnemy(forceElite = randFloat() < 0.32f)
+                        if (randFloat() > 0.35f) spawnHazard(px + (randFloat() - 0.5f) * 10f, pz + (randFloat() - 0.5f) * 10f, 1.65f, 1)
+                        eventSpawnTimer = 3.2f
+                    }
+                    2 -> {
+                        if (activeEnemyCount < 19) spawnRandomEnemy(forceElite = true)
+                        eventSpawnTimer = 3.8f
+                    }
+                }
+            }
+            if (eventRemaining <= 0f) {
+                showSubtitle("WYDARZENIE ZAKOŃCZONE · ODETCHNIJ", 1.8f)
+                eventType = -1
+                eventLabel = ""
+                worldEventProgress = 0f
+                eventCooldown = 31f + randFloat() * 12f
+            }
+        } else {
+            eventCooldown -= dt
+            if (runTime > 22f && eventCooldown <= 0f) {
+                eventType = nextEliteRandInt(3)
+                eventRemaining = 15f
+                eventSpawnTimer = 0.35f
+                worldEventProgress = 1f
+                eventLabel = when (eventType) {
+                    0 -> "DESZCZ POPIOŁU · UNIKAJ ZNACZONYCH STREF"
+                    1 -> "SZCZELINA PUSTKI · WROGOWIE NADCIĄGAJĄ"
+                    else -> "KRWAWA PEŁNIA · WIĘCEJ ELIT"
+                }
+                showSubtitle(eventLabel, 2.8f)
+                if (eventType == 1) {
+                    spawnRandomEnemy(forceElite = true)
+                    spawnRandomEnemy(forceElite = false)
+                } else if (eventType == 2) {
+                    spawnHazard(px + 5.5f, pz, 1.9f, 1)
+                    spawnHazard(px - 5.5f, pz, 1.9f, 1)
+                }
+                audio.playBossRoar()
+            }
+        }
+    }
+
+    private fun spawnHazard(x: Float, z: Float, radius: Float, type: Int) {
+        val slot = hazardCursor % MAX_HAZARDS
+        hazardCursor++
+        val safeRadius = ARENA_RADIUS - 2f
+        val len = hypot(x, z).coerceAtLeast(0.001f)
+        val scale = if (len > safeRadius) safeRadius / len else 1f
+        hActive[slot] = true
+        hX[slot] = x * scale
+        hZ[slot] = z * scale
+        hRadius[slot] = radius.coerceIn(1.3f, 4.2f)
+        hType[slot] = type.coerceIn(0, 2)
+        hTimer[slot] = if (type == 0) 1.05f else 0.82f
+        hLife[slot] = when (type) {
+            0 -> 0.12f
+            1 -> 2.4f
+            else -> 3.2f
+        }
+        hAngle[slot] = randFloat() * PI.toFloat() * 2f
+        triggerRipple(hX[slot], hZ[slot], 1.8f, 0.18f, 0.22f, 0.6f)
+    }
+
+    private fun updateHazards(dt: Float) {
+        for (i in 0 until MAX_HAZARDS) {
+            if (!hActive[i]) continue
+            if (hTimer[i] > 0f) {
+                hTimer[i] = max(0f, hTimer[i] - dt)
+                continue
+            }
+            val dx = px - hX[i]
+            val dz = pz - hZ[i]
+            val dist = hypot(dx, dz)
+            if (hType[i] == 0) {
+                if (dist < hRadius[i]) {
+                    hurtPlayer(hX[i], hZ[i])
+                    damageFlash = max(damageFlash, 0.18f)
+                }
+                spawnBurst(hX[i], 0.2f, hZ[i], 24, 2.0f, 0.24f, 0.16f, 8.5f)
+                triggerRipple(hX[i], hZ[i], 1.9f, 0.22f, 0.15f, 1.25f)
+                hActive[i] = false
+            } else {
+                hLife[i] -= dt
+                if (dist < hRadius[i] + 0.55f) {
+                    hurtPlayer(hX[i], hZ[i])
+                    if (hType[i] == 2 && dist > 0.01f) {
+                        px += dx / dist * dt * 4.5f
+                        pz += dz / dist * dt * 4.5f
+                    }
+                }
+                if (hLife[i] <= 0f) {
+                    hActive[i] = false
+                    spawnBurst(hX[i], 0.4f, hZ[i], 12, 0.55f, 0.25f, 1.6f, 5.5f)
+                }
+            }
+        }
+    }
+
     private fun updateEnemies(dt: Float) {
         var count = 0
         var strongestThreat = 0f
@@ -1442,7 +1554,7 @@ class GameSimulation(
         for (i in 0 until MAX_ENEMIES) {
             if (!eActive[i]) continue
             if (eDissolve[i] > 0f) {
-                eDissolve[i] += dt * (if (eKind[i] == EnemyKind.ARCHON.id) 0.75f else 1.75f)
+                eDissolve[i] += dt * (if (EnemyKind.entries[eKind[i]].isBoss) 0.75f else 1.75f)
                 if (eDissolve[i] >= 1f) {
                     eActive[i] = false
                     if (activeBossSlot == i) activeBossSlot = -1
@@ -1450,7 +1562,6 @@ class GameSimulation(
                 continue
             }
             count++
-            if (kind.isBoss) bossFound = i
             ePulsePhase[i] += dt * 3.1f * tempoMultiplier
             eHitFlash[i] = max(0f, eHitFlash[i] - dt * 6.5f)
             if (eSlowTimer[i] > 0f) {
@@ -1470,7 +1581,8 @@ class GameSimulation(
             }
 
             val kind = EnemyKind.entries[eKind[i]]
-            val elite = EliteAffix.entries[eElite[i]]
+            val elite = EliteAffix.entries.getOrElse(eElite[i]) { EliteAffix.NONE }
+            if (kind.isBoss) bossFound = i
             val dx = px - eX[i]
             val dz = pz - eZ[i]
             val dist = hypot(dx, dz).coerceAtLeast(0.01f)
@@ -1498,7 +1610,7 @@ class GameSimulation(
                 val sdx = eX[i] - eX[j]
                 val sdz = eZ[i] - eZ[j]
                 val sd = hypot(sdx, sdz)
-                val minSep = if (kind == EnemyKind.ARCHON) 4.2f else 2.4f
+                val minSep = if (kind.isBoss) 4.8f else if (kind == EnemyKind.BRUTE) 3.1f else 2.4f
                 if (sd in 0.001f..minSep) {
                     val push = (minSep - sd) / minSep
                     sepX += (sdx / sd) * push * 5.2f
@@ -1574,13 +1686,10 @@ class GameSimulation(
                         val ringCount = if (elite != EliteAffix.NONE) 8 else 5
                         for (k in 0 until ringCount) {
                             val a = (k.toFloat() / ringCount) * PI.toFloat() * 2f + ePulsePhase[i]
-                            spawnProjectile(
-                                friendly = false,
-                                x = eX[i], y = eY[i] * 0.65f, z = eZ[i],
+                            spawnProjectile(friendly = false, x = eX[i], y = eY[i] * 0.65f, z = eZ[i],
                                 vx = cos(a) * 10.2f, vy = -0.25f, vz = sin(a) * 10.2f,
                                 dmg = 1f, pierce = 0, radius = 0.42f, life = 4.0f,
-                                cr = 2.2f, cg = 0.22f, cb = 0.28f
-                            )
+                                cr = 2.2f, cg = 0.22f, cb = 0.28f)
                         }
                     }
                     EnemyKind.CULTIST -> {
@@ -1589,29 +1698,74 @@ class GameSimulation(
                         fireEnemyProjectile(eX[i], eY[i] + 0.3f, eZ[i], 15.0f, 0f, 0.36f, 1.4f, 0.38f, 2.2f)
                         fireEnemyProjectile(eX[i], eY[i] + 0.3f, eZ[i], 15.0f, 0.18f, 0.36f, 1.4f, 0.38f, 2.2f)
                     }
+                    EnemyKind.BRUTE -> {
+                        eAttackTimer[i] = 3.1f + randFloat() * 0.65f
+                        if (dist < 5.5f) {
+                            eVx[i] += dirX * 19f
+                            eVz[i] += dirZ * 19f
+                            spawnHazard(px, pz, 2.7f, 0)
+                        } else {
+                            fireEnemyProjectile(eX[i], 0.65f, eZ[i], 9.5f, 0f, 0.62f, 1.6f, 0.34f, 0.18f)
+                        }
+                    }
+                    EnemyKind.WRAITH -> {
+                        eAttackTimer[i] = 2.8f + randFloat() * 0.55f
+                        val side = if (randFloat() > 0.5f) 1f else -1f
+                        val tx = px + cos(yaw + side * 1.15f) * 5.3f
+                        val tz = pz - sin(yaw + side * 1.15f) * 5.3f
+                        spawnBurst(eX[i], eY[i], eZ[i], 9, 1.1f, 0.3f, 1.7f, 5f)
+                        eX[i] = tx.coerceIn(-ARENA_RADIUS + 2f, ARENA_RADIUS - 2f)
+                        eZ[i] = tz.coerceIn(-ARENA_RADIUS + 2f, ARENA_RADIUS - 2f)
+                        eVx[i] = 0f; eVz[i] = 0f
+                        for (k in -1..1) fireEnemyProjectile(eX[i], eY[i], eZ[i], 13.5f, k * 0.16f, 0.31f, 1.55f, 0.32f, 1.9f)
+                        spawnBurst(eX[i], eY[i], eZ[i], 12, 1.2f, 0.25f, 1.8f, 6f)
+                    }
+                    EnemyKind.MORTAR -> {
+                        eAttackTimer[i] = 3.9f + randFloat() * 0.8f
+                        val offsetX = (randFloat() - 0.5f) * 3.8f
+                        val offsetZ = (randFloat() - 0.5f) * 3.8f
+                        spawnHazard(px + offsetX, pz + offsetZ, 3.0f, 0)
+                        fireEnemyProjectile(eX[i], eY[i] + 0.55f, eZ[i], 8.5f, 0f, 0.46f, 2.1f, 0.30f, 0.12f)
+                    }
+                    EnemyKind.RIFTWEAVER -> {
+                        eAttackTimer[i] = 3.0f + randFloat() * 0.6f
+                        for (k in 0 until 9) {
+                            val a = ePulsePhase[i] + k * (PI.toFloat() * 2f / 9f)
+                            spawnProjectile(friendly = false, x = eX[i], y = eY[i], z = eZ[i],
+                                vx = cos(a) * 9.4f, vy = sin(a) * 1.1f, vz = sin(a) * 9.4f,
+                                dmg = 1f, pierce = 0, radius = 0.36f, life = 4.5f,
+                                cr = 0.75f, cg = 0.2f, cb = 2.2f)
+                        }
+                        if (activeEnemyCount < 18) spawnRandomEnemy(forceElite = elite == EliteAffix.BROOD)
+                    }
                     EnemyKind.ARCHON -> {
                         val phase2 = eBossPhase[i] == 2
                         eAttackTimer[i] = if (phase2) 2.25f else 3.0f
-                        val spiralCount = if (phase2) 12 else 8
+                        val spiralCount = if (phase2) 14 else 9
                         for (k in 0 until spiralCount) {
                             val a = (k.toFloat() / spiralCount) * PI.toFloat() * 2f + ePulsePhase[i] * 0.7f
-                            spawnProjectile(
-                                friendly = false,
-                                x = eX[i], y = eY[i] - 1.2f, z = eZ[i],
-                                vx = cos(a) * (if (phase2) 12.2f else 10.4f),
-                                vy = -0.8f,
+                            spawnProjectile(friendly = false, x = eX[i], y = eY[i] - 1.2f, z = eZ[i],
+                                vx = cos(a) * (if (phase2) 12.2f else 10.4f), vy = -0.8f,
                                 vz = sin(a) * (if (phase2) 12.2f else 10.4f),
                                 dmg = 1f, pierce = 0, radius = 0.48f, life = 4.6f,
-                                cr = if (phase2) 2.4f else 1.9f,
-                                cg = if (phase2) 0.28f else 0.72f,
-                                cb = if (phase2) 0.25f else 0.18f
-                            )
+                                cr = if (phase2) 2.4f else 1.9f, cg = if (phase2) 0.28f else 0.72f,
+                                cb = if (phase2) 0.25f else 0.18f)
                         }
-                        // Also aimed golden lance volley
                         fireEnemyProjectile(eX[i], eY[i] - 0.6f, eZ[i], 16.5f, 0f, 0.50f, 2.4f, 1.2f, 0.2f)
-                        if (phase2 && activeEnemyCount < 14) {
-                            spawnRandomEnemy(forceElite = false)
+                        if (phase2 && activeEnemyCount < 16) spawnRandomEnemy(forceElite = false)
+                    }
+                    EnemyKind.GATEKEEPER -> {
+                        val phase2 = eBossPhase[i] == 2
+                        eAttackTimer[i] = if (phase2) 2.2f else 3.1f
+                        val fanCount = if (phase2) 13 else 9
+                        for (k in 0 until fanCount) {
+                            val spread = (k - (fanCount - 1) * 0.5f) * 0.075f
+                            fireEnemyProjectile(eX[i], eY[i] + 0.2f, eZ[i], if (phase2) 15f else 12.5f,
+                                spread, 0.42f, 1.85f, 0.18f, 2.3f)
                         }
+                        spawnHazard(px + (randFloat() - 0.5f) * 5f, pz + (randFloat() - 0.5f) * 5f, 2.7f, 2)
+                        if (phase2) spawnHazard(px, pz, 3.2f, 0)
+                        if (activeEnemyCount < 18) spawnRandomEnemy(forceElite = true)
                     }
                 }
             }
@@ -1628,7 +1782,7 @@ class GameSimulation(
             }
 
             // Melee collision with player
-            if (dist < kind.radius + 0.65f && abs(py + 1.0f - eY[i]) < (if (kind == EnemyKind.ARCHON) 4.5f else 1.85f)) {
+            if (dist < kind.radius + 0.65f && abs(py + 1.0f - eY[i]) < (if (kind.isBoss) 4.5f else 1.85f)) {
                 hurtPlayer(eX[i], eZ[i])
             }
         }
