@@ -6,25 +6,26 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -46,37 +47,42 @@ import com.example.ember.model.HudSnapshot
 import com.example.ember.model.PlayerClass
 import com.example.ember.model.RunResult
 import com.example.ember.model.UpgradeOption
+import com.example.ember.model.UserProfile
 import com.example.ui.theme.AbyssVoid
 import com.example.ui.theme.AshBorder
 import com.example.ui.theme.AshText
 import com.example.ui.theme.BellAmethyst
+import com.example.ui.theme.BellAmethystBright
 import com.example.ui.theme.BoneText
 import com.example.ui.theme.EmberCopper
 import com.example.ui.theme.EmberGold
 import com.example.ui.theme.ObsidianGlass
-import com.example.ui.theme.ObsidianSurface
 import com.example.ui.theme.ShieldCyan
 import com.example.ui.theme.ThreatCrimson
 
 @Composable
 fun MainMenuOverlay(
-    settings: GameSettings,
-    bestTimeSec: Float,
+    profile: UserProfile,
     input: GameInput,
     onSelectClass: (PlayerClass) -> Unit,
     onPlay: () -> Unit,
     onOpenCodex: () -> Unit,
     onOpenOptions: () -> Unit
 ) {
-    Box(
+    val settings = profile.settings
+    val pc = settings.selectedClass
+    val classBest = profile.bestPerClass[pc.name] ?: 0f
+
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
                     listOf(
-                        AbyssVoid.copy(alpha = 0.55f),
+                        AbyssVoid.copy(alpha = 0.42f),
                         Color.Transparent,
-                        AbyssVoid.copy(alpha = 0.85f)
+                        AbyssVoid.copy(alpha = 0.25f),
+                        AbyssVoid.copy(alpha = 0.88f)
                     )
                 )
             )
@@ -94,139 +100,184 @@ fun MainMenuOverlay(
                 )
             }
     ) {
+        val isWide = maxWidth > maxHeight && maxWidth >= 600.dp
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(horizontal = 20.dp, vertical = 18.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
-            horizontalAlignment = Alignment.CenterHorizontally
+                .padding(horizontal = 18.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.SpaceBetween
         ) {
-            // Monumental gothic-brutalist header
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Spacer(modifier = Modifier.height(10.dp))
-                Text(
-                    text = stringResource(R.string.app_name),
-                    style = MaterialTheme.typography.displayLarge.copy(fontSize = 36.sp),
-                    color = EmberGold,
-                    textAlign = TextAlign.Center
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    BadgeChip(settings.arena.label.uppercase(), BellAmethyst)
+            // Top subtle status ribbon leaving the Cathedral 3D view completely open
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    BadgeChip(settings.arena.label.uppercase(), BellAmethystBright)
                     BadgeChip(settings.quality.label.uppercase(), EmberCopper)
-                    if (bestTimeSec > 0f) {
-                        BadgeChip("PB ${formatRunTime(bestTimeSec)}", ShieldCyan)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (profile.bestTimeSec > 0f) {
+                        BadgeChip("PB ${formatRunTime(profile.bestTimeSec)}", ShieldCyan)
+                    }
+                    if (settings.hdrEnabled) {
+                        BadgeChip("HDR", EmberGold)
                     }
                 }
             }
 
-            // Bottom brutalist action deck
-            Column(
-                modifier = Modifier
+            // Asymmetric lower altar (portrait) OR left column altar (landscape)
+            val deckModifier = if (isWide) {
+                Modifier
+                    .widthIn(max = 420.dp)
+                    .fillMaxWidth(0.54f)
+            } else {
+                Modifier
+                    .widthIn(max = 520.dp)
                     .fillMaxWidth()
-                    .widthIn(max = 520.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text(
-                    text = "${stringResource(R.string.menu_class)}: ${settings.selectedClass.displayName.uppercase()}  ·  ULT: ${settings.selectedClass.ultName}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = AshText
-                )
+            }
 
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(vertical = 2.dp)
+            Column(
+                modifier = deckModifier,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                // Crest + monumental Ritual Gothic title
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    items(PlayerClass.entries) { pc ->
-                        val selected = pc == settings.selectedClass
-                        val accent = Color(pc.colorHex)
-                        Surface(
-                            onClick = { onSelectClass(pc) },
-                            color = if (selected) accent.copy(alpha = 0.22f) else ObsidianGlass,
-                            shape = RoundedCornerShape(6.dp),
-                            border = BorderStroke(
-                                width = if (selected) 1.5.dp else 1.dp,
-                                color = if (selected) accent else AshBorder
+                    GothicCrest(modifier = Modifier.size(54.dp))
+                    Column {
+                        Text(
+                            text = stringResource(R.string.app_name),
+                            style = MaterialTheme.typography.displayLarge.copy(
+                                fontSize = if (isWide) 32.sp else 34.sp,
+                                letterSpacing = 4.sp
                             ),
-                            modifier = Modifier
-                                .height(48.dp)
-                                .testTag("class_${pc.name.lowercase()}")
+                            color = EmberGold
+                        )
+                        Text(
+                            text = stringResource(R.string.subtitle_tagline).uppercase(),
+                            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 2.2.sp),
+                            color = BellAmethystBright.copy(alpha = 0.85f)
+                        )
+                    }
+                }
+
+                GothicDivider(color = EmberGold)
+
+                // Ornamental Class Altar showing weapon micro-bars + class PB!
+                GothicPanel(
+                    topAccent = Color(pc.colorHex),
+                    bottomAccent = EmberCopper,
+                    contentPadding = 12.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier.padding(horizontal = 14.dp)
-                            ) {
+                            Column {
                                 Text(
-                                    text = pc.displayName,
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                    ),
-                                    color = if (selected) BoneText else AshText
+                                    text = pc.displayName.uppercase(),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = BoneText
                                 )
+                                Text(
+                                    text = "ULT: ${pc.ultName}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Color(pc.colorHex)
+                                )
+                            }
+                            BadgeChip(
+                                text = if (classBest > 0f) "PB ${formatRunTime(classBest)}" else "BRAK PB",
+                                accent = if (classBest > 0f) EmberGold else AshText
+                            )
+                        }
+
+                        // Weapon stat bars
+                        val dmgFrac = ((pc.damage * pc.pelletCount) / 80f).coerceIn(0.2f, 1f)
+                        val rofFrac = (1f - (pc.fireRate - 0.09f) / 0.36f).coerceIn(0.2f, 1f)
+                        val shFrac = (pc.maxShield / 4f).coerceIn(0.2f, 1f)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            GothicStatBar("OBR", dmgFrac, ThreatCrimson, Modifier.weight(1f))
+                            GothicStatBar("TEMPO", rofFrac, EmberGold, Modifier.weight(1f))
+                            GothicStatBar("TARCZA", shFrac, ShieldCyan, Modifier.weight(1f))
+                        }
+
+                        // Horizontal selector for all 7 classes
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            contentPadding = PaddingValues(top = 2.dp)
+                        ) {
+                            items(PlayerClass.entries) { item ->
+                                val sel = item == pc
+                                val accent = Color(item.colorHex)
+                                Surface(
+                                    onClick = { onSelectClass(item) },
+                                    color = if (sel) accent.copy(alpha = 0.24f) else ObsidianGlass,
+                                    shape = RoundedCornerShape(4.dp),
+                                    border = BorderStroke(
+                                        width = if (sel) 1.5.dp else 1.dp,
+                                        color = if (sel) accent else AshBorder
+                                    ),
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .testTag("class_${item.name.lowercase()}")
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier.padding(horizontal = 12.dp)
+                                    ) {
+                                        Text(
+                                            text = item.displayName,
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium
+                                            ),
+                                            color = if (sel) BoneText else AshText
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
                 }
 
-                Button(
-                    onClick = onPlay,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = EmberCopper,
-                        contentColor = AbyssVoid
-                    ),
-                    shape = RoundedCornerShape(6.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(54.dp)
-                        .testTag("play_button")
-                ) {
-                    Text(
-                        text = stringResource(R.string.menu_play),
-                        style = MaterialTheme.typography.titleLarge.copy(
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 3.sp
-                        )
-                    )
-                }
+                // Primary ritual CTA
+                GothicRitualButton(
+                    text = stringResource(R.string.menu_play),
+                    tag = "play_button",
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = onPlay
+                )
 
+                // Secondary actions
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    OutlinedButton(
-                        onClick = onOpenCodex,
-                        border = BorderStroke(1.dp, EmberCopper.copy(alpha = 0.6f)),
-                        shape = RoundedCornerShape(6.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .testTag("codex_button")
-                    ) {
-                        Text(
-                            text = stringResource(R.string.menu_codex),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = BoneText
-                        )
-                    }
-                    OutlinedButton(
-                        onClick = onOpenOptions,
-                        border = BorderStroke(1.dp, AshBorder),
-                        shape = RoundedCornerShape(6.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .testTag("options_button")
-                    ) {
-                        Text(
-                            text = stringResource(R.string.menu_options),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = BoneText
-                        )
-                    }
+                    GothicSecondaryButton(
+                        text = stringResource(R.string.menu_codex),
+                        accent = BellAmethystBright,
+                        tag = "codex_button",
+                        modifier = Modifier.weight(1f),
+                        onClick = onOpenCodex
+                    )
+                    GothicSecondaryButton(
+                        text = stringResource(R.string.menu_options),
+                        accent = EmberCopper,
+                        tag = "options_button",
+                        modifier = Modifier.weight(1f),
+                        onClick = onOpenOptions
+                    )
                 }
             }
         }
@@ -242,49 +293,48 @@ fun PauseOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(AbyssVoid.copy(alpha = 0.72f)),
+            .background(AbyssVoid.copy(alpha = 0.74f)),
         contentAlignment = Alignment.Center
     ) {
-        Surface(
-            color = ObsidianSurface,
-            shape = RoundedCornerShape(10.dp),
-            border = BorderStroke(1.dp, EmberCopper.copy(alpha = 0.55f)),
+        GothicPanel(
+            topAccent = BellAmethystBright,
+            bottomAccent = EmberGold,
+            contentPadding = 22.dp,
             modifier = Modifier
                 .padding(24.dp)
                 .widthIn(max = 360.dp)
                 .fillMaxWidth()
         ) {
             Column(
-                modifier = Modifier.padding(22.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
                     text = stringResource(R.string.pause_title),
-                    style = MaterialTheme.typography.displayMedium,
+                    style = MaterialTheme.typography.displayMedium.copy(letterSpacing = 3.sp),
                     color = EmberGold
                 )
-                Button(
-                    onClick = onResume,
-                    colors = ButtonDefaults.buttonColors(containerColor = EmberCopper, contentColor = AbyssVoid),
-                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("resume_button")
-                ) {
-                    Text(stringResource(R.string.pause_resume), style = MaterialTheme.typography.labelLarge)
-                }
-                OutlinedButton(
-                    onClick = onRestart,
-                    border = BorderStroke(1.dp, EmberCopper.copy(alpha = 0.5f)),
-                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("pause_restart_button")
-                ) {
-                    Text(stringResource(R.string.pause_restart), style = MaterialTheme.typography.labelLarge, color = BoneText)
-                }
-                OutlinedButton(
-                    onClick = onMenu,
-                    border = BorderStroke(1.dp, AshBorder),
-                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("pause_menu_button")
-                ) {
-                    Text(stringResource(R.string.pause_menu), style = MaterialTheme.typography.labelLarge, color = AshText)
-                }
+                GothicDivider()
+                GothicRitualButton(
+                    text = stringResource(R.string.pause_resume),
+                    tag = "resume_button",
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = onResume
+                )
+                GothicSecondaryButton(
+                    text = stringResource(R.string.pause_restart),
+                    accent = EmberCopper,
+                    tag = "pause_restart_button",
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = onRestart
+                )
+                GothicSecondaryButton(
+                    text = stringResource(R.string.pause_menu),
+                    accent = BellAmethystBright,
+                    tag = "pause_menu_button",
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = onMenu
+                )
             }
         }
     }
@@ -298,7 +348,7 @@ fun ChoiceOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(AbyssVoid.copy(alpha = 0.78f))
+            .background(AbyssVoid.copy(alpha = 0.80f))
             .windowInsetsPadding(WindowInsets.safeDrawing),
         contentAlignment = Alignment.Center
     ) {
@@ -312,30 +362,24 @@ fun ChoiceOverlay(
             val isPact = snap.choices.firstOrNull()?.branch?.startsWith("PAKT") == true
             Text(
                 text = if (isPact) "WYBIERZ PAKT" else "EWOLUCJA BRONI",
-                style = MaterialTheme.typography.displayMedium,
-                color = if (isPact) BellAmethyst else EmberGold,
+                style = MaterialTheme.typography.displayMedium.copy(letterSpacing = 2.8.sp),
+                color = if (isPact) BellAmethystBright else EmberGold,
                 textAlign = TextAlign.Center
             )
+            GothicDivider(color = if (isPact) BellAmethystBright else EmberGold)
             snap.choices.forEach { opt ->
                 val accent = Color(opt.accentHex)
-                Surface(
+                GothicPanel(
+                    topAccent = accent,
+                    bottomAccent = if (isPact) BellAmethyst else EmberCopper,
+                    contentPadding = 16.dp,
                     onClick = { onSelect(opt) },
-                    color = ObsidianSurface,
-                    shape = RoundedCornerShape(8.dp),
-                    border = BorderStroke(1.5.dp, accent.copy(alpha = 0.78f)),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("choice_${opt.id}")
                 ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Text(
-                            text = opt.branch,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = accent
-                        )
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        BadgeChip(opt.branch, accent)
                         Text(
                             text = opt.title,
                             style = MaterialTheme.typography.titleLarge,
@@ -367,51 +411,52 @@ fun ResultCardOverlay(
     } else {
         "${formatRunTime(delta)} do PB"
     }
+    val topCol = if (result.isNewPb) EmberGold else ThreatCrimson
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(AbyssVoid.copy(alpha = 0.80f))
+            .background(AbyssVoid.copy(alpha = 0.84f))
             .windowInsetsPadding(WindowInsets.safeDrawing),
         contentAlignment = Alignment.Center
     ) {
-        Surface(
-            color = ObsidianSurface,
-            shape = RoundedCornerShape(10.dp),
-            border = BorderStroke(1.5.dp, if (result.isNewPb) EmberGold else ThreatCrimson),
+        GothicPanel(
+            topAccent = topCol,
+            bottomAccent = BellAmethystBright,
+            contentPadding = 22.dp,
             modifier = Modifier
                 .padding(20.dp)
                 .widthIn(max = 420.dp)
                 .fillMaxWidth()
         ) {
             Column(
-                modifier = Modifier.padding(22.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
                     text = if (result.isNewPb) stringResource(R.string.result_new_pb) else stringResource(R.string.result_title),
-                    style = MaterialTheme.typography.displayMedium,
-                    color = if (result.isNewPb) EmberGold else ThreatCrimson
+                    style = MaterialTheme.typography.displayMedium.copy(letterSpacing = 2.8.sp),
+                    color = topCol
                 )
                 Text(
                     text = formatRunTime(result.timeSec),
                     style = MaterialTheme.typography.displayLarge.copy(
                         fontFamily = MaterialTheme.typography.labelLarge.fontFamily,
-                        fontSize = 38.sp
+                        fontSize = 40.sp
                     ),
                     color = BoneText
                 )
                 BadgeChip(deltaText, if (result.isNewPb) EmberGold else AshText)
+                GothicDivider(color = topCol)
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceEvenly
                 ) {
-                    StatCell("FALA", "${result.waveReached}")
-                    StatCell("ZABÓJSTWA", "${result.kills}")
-                    StatCell("ELITY", "${result.elitesKilled}")
-                    StatCell("SERIA", "×${result.maxStreak}")
+                    ResultStat("FALA", "${result.waveReached}", EmberGold)
+                    ResultStat("ZABÓJSTWA", "${result.kills}", BoneText)
+                    ResultStat("ELITY", "${result.elitesKilled}", ThreatCrimson)
+                    ResultStat("SERIA", "×${result.maxStreak}", BellAmethystBright)
                 }
                 Text(
                     text = "${result.playerClass.displayName}  ·  ${result.arena.label}  ·  SEED #${result.eliteSeed % 100000}",
@@ -419,47 +464,28 @@ fun ResultCardOverlay(
                     color = AshText,
                     textAlign = TextAlign.Center
                 )
-                Button(
-                    onClick = onRematch,
-                    colors = ButtonDefaults.buttonColors(containerColor = EmberCopper, contentColor = AbyssVoid),
-                    shape = RoundedCornerShape(6.dp),
-                    modifier = Modifier.fillMaxWidth().height(52.dp).testTag("rematch_button")
-                ) {
-                    Text(stringResource(R.string.result_rematch), style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
-                }
-                OutlinedButton(
-                    onClick = onMenu,
-                    border = BorderStroke(1.dp, AshBorder),
-                    shape = RoundedCornerShape(6.dp),
-                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("result_menu_button")
-                ) {
-                    Text(stringResource(R.string.pause_menu), style = MaterialTheme.typography.labelLarge, color = AshText)
-                }
+                GothicRitualButton(
+                    text = stringResource(R.string.result_rematch),
+                    tag = "rematch_button",
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = onRematch
+                )
+                GothicSecondaryButton(
+                    text = stringResource(R.string.pause_menu),
+                    accent = BellAmethystBright,
+                    tag = "result_menu_button",
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = onMenu
+                )
             }
         }
     }
 }
 
 @Composable
-private fun StatCell(label: String, value: String) {
+private fun ResultStat(label: String, value: String, color: Color) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(value, style = MaterialTheme.typography.titleLarge, color = BoneText)
-        Text(label, style = MaterialTheme.typography.labelMedium.copy(fontSize = 10.sp), color = AshText)
-    }
-}
-
-@Composable
-fun BadgeChip(text: String, accent: Color) {
-    Box(
-        modifier = Modifier
-            .background(accent.copy(alpha = 0.14f), RoundedCornerShape(4.dp))
-            .border(1.dp, accent.copy(alpha = 0.48f), RoundedCornerShape(4.dp))
-            .padding(horizontal = 8.dp, vertical = 4.dp)
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelMedium.copy(fontSize = 10.sp),
-            color = accent
-        )
+        Text(value, style = MaterialTheme.typography.titleLarge, color = color)
+        Text(label, style = MaterialTheme.typography.labelMedium.copy(fontSize = 9.sp), color = AshText)
     }
 }

@@ -120,8 +120,7 @@ fun EmberGameScreen() {
 
         when (snap.mode) {
             GameMode.MENU -> MainMenuOverlay(
-                settings = profile.settings,
-                bestTimeSec = profile.bestTimeSec,
+                profile = profile,
                 input = sim.input,
                 onSelectClass = { pc -> applySettings(profile.settings.copy(selectedClass = pc)) },
                 onPlay = { sim.startRun(instant = false) },
@@ -171,8 +170,7 @@ fun EmberGameScreen() {
             )
 
             GameMode.OPTIONS -> OptionsOverlay(
-                settings = profile.settings,
-                hardwareNote = profile.hardwareNote,
+                profile = profile,
                 checksum = profileStore.checksumPreview(profile),
                 hasBackup = profileStore.hasPreviousBackup(),
                 onUpdateSettings = ::applySettings,

@@ -2,25 +2,27 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Abyss / Background (low contrast & saturation)
-val AbyssVoid = Color(0xFF07090F)
-val AbyssIndigo = Color(0xFF0E121D)
-val ObsidianSurface = Color(0xFF131722)
-val ObsidianElevated = Color(0xFF1B2130)
-val ObsidianGlass = Color(0xCC0C0F18)
+// Abyss / Velvet Obsidian Background
+val AbyssVoid = Color(0xFF06070D)
+val AbyssIndigo = Color(0xFF0E101D)
+val ObsidianSurface = Color(0xFF12111F)
+val ObsidianElevated = Color(0xFF1A162B)
+val ObsidianGlass = Color(0xD80B0A14)
+val VelvetPlum = Color(0xFF1E132E)
 
 // Architecture / Midtones
-val WetBasalt = Color(0xFF232936)
+val WetBasalt = Color(0xFF232636)
 val PatinatedBronze = Color(0xFF5D4433)
-val AshBorder = Color(0xFF343B4C)
-val BoneText = Color(0xFFEAE4DC)
-val AshText = Color(0xFF9EA4B3)
+val AshBorder = Color(0xFF39344C)
+val BoneText = Color(0xFFF0EAE1)
+val AshText = Color(0xFFA69FB5)
 
-// High-Contrast Semantic Accents (matching 3D HDR palette)
+// High-Contrast Semantic Accents (Ritual Gothic: Amethyst + Molten Gold)
 val EmberCopper = Color(0xFFE89B3C)
-val EmberGold = Color(0xFFFFC86B)
+val EmberGold = Color(0xFFFFCF75)
 val ThreatCrimson = Color(0xFFE83340)
 val ThreatCrimsonDark = Color(0xFF4A1018)
 val ShieldCyan = Color(0xFF2DCAD9)
 val BellAmethyst = Color(0xFF9D4EDD)
-val BellAmethystSoft = Color(0xFF4C2273)
+val BellAmethystBright = Color(0xFFC77DFF)
+val BellAmethystSoft = Color(0xFF3F1D63)

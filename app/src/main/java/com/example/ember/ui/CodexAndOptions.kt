@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
@@ -21,12 +22,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.outlined.CenterFocusStrong
+import androidx.compose.material.icons.outlined.Contrast
+import androidx.compose.material.icons.outlined.DisplaySettings
+import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.HdrOn
+import androidx.compose.material.icons.outlined.Memory
+import androidx.compose.material.icons.outlined.RecordVoiceOver
+import androidx.compose.material.icons.outlined.TrackChanges
+import androidx.compose.material.icons.outlined.Vibration
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -42,7 +49,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
@@ -57,11 +66,14 @@ import com.example.ember.model.ArenaType
 import com.example.ember.model.EnemyKind
 import com.example.ember.model.FpsCap
 import com.example.ember.model.GameSettings
+import com.example.ember.model.PlayerClass
 import com.example.ember.model.QualityPreset
+import com.example.ember.model.UserProfile
 import com.example.ui.theme.AbyssVoid
 import com.example.ui.theme.AshBorder
 import com.example.ui.theme.AshText
 import com.example.ui.theme.BellAmethyst
+import com.example.ui.theme.BellAmethystBright
 import com.example.ui.theme.BoneText
 import com.example.ui.theme.EmberCopper
 import com.example.ui.theme.EmberGold
@@ -97,7 +109,7 @@ fun Codex3DOverlay(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 IconButton(
                     onClick = onBack,
@@ -108,37 +120,34 @@ fun Codex3DOverlay(
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = stringResource(R.string.cd_back),
-                        tint = BoneText
+                        tint = EmberGold
                     )
                 }
                 Column {
                     Text(
                         text = stringResource(R.string.menu_codex),
-                        style = MaterialTheme.typography.headlineMedium,
+                        style = MaterialTheme.typography.headlineMedium.copy(letterSpacing = 2.4.sp),
                         color = EmberGold
                     )
                     Text(
                         text = stringResource(R.string.codex_hint),
                         style = MaterialTheme.typography.labelMedium,
-                        color = AshText
+                        color = BellAmethystBright.copy(alpha = 0.85f)
                     )
                 }
             }
 
-            // Bottom codex info sheet leaving upper area completely open for the live 3D pedestal
-            Surface(
-                color = ObsidianGlass,
-                shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(1.dp, EmberCopper.copy(alpha = 0.55f)),
+            // Bottom gothic sheet keeping upper area fully clear for rotating 3D enemy pedestal
+            GothicPanel(
+                topAccent = BellAmethystBright,
+                bottomAccent = EmberCopper,
+                contentPadding = 16.dp,
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = 520.dp)
                     .align(Alignment.CenterHorizontally)
             ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -147,7 +156,7 @@ fun Codex3DOverlay(
                             val sel = k == selectedKind
                             Surface(
                                 onClick = { onSelectKind(k) },
-                                color = if (sel) EmberCopper.copy(alpha = 0.25f) else ObsidianSurface,
+                                color = if (sel) BellAmethyst.copy(alpha = 0.28f) else ObsidianSurface,
                                 shape = RoundedCornerShape(6.dp),
                                 border = BorderStroke(1.dp, if (sel) EmberGold else AshBorder),
                                 modifier = Modifier
@@ -167,6 +176,8 @@ fun Codex3DOverlay(
                             }
                         }
                     }
+
+                    GothicDivider(color = BellAmethystBright)
 
                     Row(
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -190,8 +201,7 @@ fun Codex3DOverlay(
 
 @Composable
 fun OptionsOverlay(
-    settings: GameSettings,
-    hardwareNote: String,
+    profile: UserProfile,
     checksum: String,
     hasBackup: Boolean,
     onUpdateSettings: (GameSettings) -> Unit,
@@ -201,6 +211,7 @@ fun OptionsOverlay(
     onRestoreBackup: () -> Result<Unit>,
     onBack: () -> Unit
 ) {
+    val settings = profile.settings
     var tab by remember { mutableIntStateOf(0) }
     var importText by remember { mutableStateOf("") }
     var statusMsg by remember { mutableStateOf("") }
@@ -209,20 +220,28 @@ fun OptionsOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(AbyssVoid.copy(alpha = 0.88f))
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        Color(0xEE0B0816),
+                        AbyssVoid.copy(alpha = 0.94f),
+                        Color(0xF509080F)
+                    )
+                )
+            )
             .windowInsetsPadding(WindowInsets.safeDrawing)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 560.dp)
+                .widthIn(max = 580.dp)
                 .align(Alignment.Center)
                 .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 IconButton(
                     onClick = onBack,
@@ -233,17 +252,19 @@ fun OptionsOverlay(
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = stringResource(R.string.cd_back),
-                        tint = BoneText
+                        tint = EmberGold
                     )
                 }
                 Text(
                     text = stringResource(R.string.menu_options),
-                    style = MaterialTheme.typography.headlineMedium,
+                    style = MaterialTheme.typography.headlineMedium.copy(letterSpacing = 2.6.sp),
                     color = EmberGold
                 )
             }
 
-            // Tabs
+            GothicDivider(color = EmberGold)
+
+            // Ornamental Tab Bar
             val tabs = listOf(
                 stringResource(R.string.opt_tab_graphics),
                 stringResource(R.string.opt_tab_gameplay),
@@ -258,9 +279,9 @@ fun OptionsOverlay(
                     val sel = tab == idx
                     Surface(
                         onClick = { tab = idx },
-                        color = if (sel) EmberCopper.copy(alpha = 0.24f) else ObsidianSurface,
+                        color = if (sel) BellAmethyst.copy(alpha = 0.28f) else ObsidianSurface,
                         shape = RoundedCornerShape(6.dp),
-                        border = BorderStroke(1.dp, if (sel) EmberGold else AshBorder),
+                        border = BorderStroke(if (sel) 1.5.dp else 1.dp, if (sel) EmberGold else AshBorder),
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp)
@@ -289,34 +310,86 @@ fun OptionsOverlay(
                 when (tab) {
                     0 -> {
                         SectionLabel(stringResource(R.string.opt_quality))
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                            QualityPreset.entries.forEach { preset ->
-                                OptionChip(
-                                    label = preset.label,
-                                    selected = settings.quality == preset,
-                                    modifier = Modifier.weight(1f).testTag("quality_${preset.name.lowercase()}"),
-                                    onClick = { onUpdateSettings(settings.copy(quality = preset)) }
-                                )
+                        // 2x2 Rich Preset Summary Cards
+                        val presets = QualityPreset.entries
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            for (row in 0..1) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    for (col in 0..1) {
+                                        val p = presets[row * 2 + col]
+                                        PresetSummaryCard(
+                                            preset = p,
+                                            selected = settings.quality == p,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("quality_${p.name.lowercase()}"),
+                                            onClick = { onUpdateSettings(settings.copy(quality = p)) }
+                                        )
+                                    }
+                                }
                             }
                         }
-                        OutlinedButton(
+
+                        // Hardware auto-detect banner
+                        GothicPanel(
+                            topAccent = ShieldCyan,
+                            bottomAccent = BellAmethyst,
+                            contentPadding = 12.dp,
                             onClick = { statusMsg = onAutoDetect() },
-                            border = BorderStroke(1.dp, ShieldCyan.copy(alpha = 0.55f)),
-                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("hw_detect_button")
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("hw_detect_button")
                         ) {
-                            Text(stringResource(R.string.opt_hw_detect), style = MaterialTheme.typography.labelLarge, color = ShieldCyan)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(Icons.Outlined.Memory, contentDescription = null, tint = ShieldCyan, modifier = Modifier.size(22.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = stringResource(R.string.opt_hw_detect),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = ShieldCyan
+                                    )
+                                    Text(
+                                        text = profile.hardwareNote,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = AshText
+                                    )
+                                }
+                            }
                         }
-                        Text(hardwareNote, style = MaterialTheme.typography.labelMedium, color = AshText)
 
                         SectionLabel(stringResource(R.string.opt_arena))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                             ArenaType.entries.forEach { a ->
-                                OptionChip(
-                                    label = a.label,
-                                    selected = settings.arena == a,
-                                    modifier = Modifier.weight(1f).testTag("arena_${a.name.lowercase()}"),
-                                    onClick = { onUpdateSettings(settings.copy(arena = a)) }
-                                )
+                                val sel = settings.arena == a
+                                GothicPanel(
+                                    topAccent = if (sel) BellAmethystBright else AshBorder,
+                                    bottomAccent = if (sel) EmberGold else AshBorder,
+                                    contentPadding = 12.dp,
+                                    onClick = { onUpdateSettings(settings.copy(arena = a)) },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("arena_${a.name.lowercase()}")
+                                ) {
+                                    Column {
+                                        Text(
+                                            text = a.label.uppercase(),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = if (sel) EmberGold else BoneText
+                                        )
+                                        Text(
+                                            text = if (a == ArenaType.OPEN_ABYSS) "Czysta przestrzeń walki" else "Kolumny, łuki i pogłos",
+                                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.sp),
+                                            color = AshText
+                                        )
+                                    }
+                                }
                             }
                         }
 
@@ -332,135 +405,242 @@ fun OptionsOverlay(
                             }
                         }
 
-                        ToggleRow(stringResource(R.string.opt_hdr), settings.hdrEnabled, "toggle_hdr") {
+                        IconToggleRow(Icons.Outlined.HdrOn, stringResource(R.string.opt_hdr), settings.hdrEnabled, "toggle_hdr") {
                             onUpdateSettings(settings.copy(hdrEnabled = it))
                         }
-                        ToggleRow(
-                            label = if (settings.autoResolution) "${stringResource(R.string.opt_res_scale)}: AUTO" else "${stringResource(R.string.opt_res_scale)}: NATYWNA",
-                            checked = settings.autoResolution,
-                            tag = "toggle_auto_res"
+                        IconToggleRow(
+                            Icons.Outlined.DisplaySettings,
+                            if (settings.autoResolution) "${stringResource(R.string.opt_res_scale)}: AUTO" else "${stringResource(R.string.opt_res_scale)}: NATYWNA",
+                            settings.autoResolution,
+                            "toggle_auto_res"
                         ) {
                             onUpdateSettings(settings.copy(autoResolution = it))
                         }
-                        ToggleRow(stringResource(R.string.opt_grayscale), settings.grayscaleDebug, "toggle_grayscale") {
+                        IconToggleRow(Icons.Outlined.Contrast, stringResource(R.string.opt_grayscale), settings.grayscaleDebug, "toggle_grayscale") {
                             onUpdateSettings(settings.copy(grayscaleDebug = it))
                         }
                     }
 
                     1 -> {
-                        ToggleRow(stringResource(R.string.opt_reduced_shake), settings.reducedShake, "toggle_shake") {
+                        IconToggleRow(Icons.Outlined.Vibration, stringResource(R.string.opt_reduced_shake), settings.reducedShake, "toggle_shake") {
                             onUpdateSettings(settings.copy(reducedShake = it))
                         }
-                        ToggleRow(stringResource(R.string.opt_aim_assist), settings.aimAssist, "toggle_aim_assist") {
+                        IconToggleRow(Icons.Outlined.CenterFocusStrong, stringResource(R.string.opt_aim_assist), settings.aimAssist, "toggle_aim_assist") {
                             onUpdateSettings(settings.copy(aimAssist = it))
                         }
-                        ToggleRow(stringResource(R.string.opt_threat_arc), settings.threatArc, "toggle_threat_arc") {
+                        IconToggleRow(Icons.Outlined.TrackChanges, stringResource(R.string.opt_threat_arc), settings.threatArc, "toggle_threat_arc") {
                             onUpdateSettings(settings.copy(threatArc = it))
                         }
-                        SectionLabel("${stringResource(R.string.opt_sensitivity)}: ${"%.2f".format(settings.sensitivity)}×")
-                        Slider(
-                            value = settings.sensitivity,
-                            onValueChange = { onUpdateSettings(settings.copy(sensitivity = it)) },
-                            valueRange = 0.4f..2.2f,
-                            colors = SliderDefaults.colors(thumbColor = EmberGold, activeTrackColor = EmberCopper)
-                        )
+                        GothicPanel(topAccent = EmberCopper, bottomAccent = BellAmethyst, contentPadding = 14.dp) {
+                            Column {
+                                SectionLabel("${stringResource(R.string.opt_sensitivity)}: ${"%.2f".format(settings.sensitivity)}×")
+                                Slider(
+                                    value = settings.sensitivity,
+                                    onValueChange = { onUpdateSettings(settings.copy(sensitivity = it)) },
+                                    valueRange = 0.4f..2.2f,
+                                    colors = SliderDefaults.colors(thumbColor = EmberGold, activeTrackColor = EmberCopper)
+                                )
+                            }
+                        }
                     }
 
                     2 -> {
-                        ToggleRow(stringResource(R.string.opt_voices), settings.cathedralVoices, "toggle_voices") {
+                        IconToggleRow(
+                            Icons.Outlined.RecordVoiceOver,
+                            "${stringResource(R.string.opt_voices)} (napisy zawsze widoczne)",
+                            settings.cathedralVoices,
+                            "toggle_voices"
+                        ) {
                             onUpdateSettings(settings.copy(cathedralVoices = it))
                         }
-                        SectionLabel("${stringResource(R.string.opt_sfx_vol)}: ${(settings.sfxVolume * 100).toInt()}%")
-                        Slider(
-                            value = settings.sfxVolume,
-                            onValueChange = { onUpdateSettings(settings.copy(sfxVolume = it)) },
-                            valueRange = 0f..1f,
-                            colors = SliderDefaults.colors(thumbColor = EmberGold, activeTrackColor = EmberCopper)
-                        )
-                        SectionLabel("${stringResource(R.string.opt_drone_vol)}: ${(settings.droneVolume * 100).toInt()}%")
-                        Slider(
-                            value = settings.droneVolume,
-                            onValueChange = { onUpdateSettings(settings.copy(droneVolume = it)) },
-                            valueRange = 0f..1f,
-                            colors = SliderDefaults.colors(thumbColor = BellAmethyst, activeTrackColor = BellAmethyst)
-                        )
+                        GothicPanel(topAccent = EmberGold, bottomAccent = EmberCopper, contentPadding = 14.dp) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                SectionLabel("${stringResource(R.string.opt_sfx_vol)}: ${(settings.sfxVolume * 100).toInt()}%")
+                                Slider(
+                                    value = settings.sfxVolume,
+                                    onValueChange = { onUpdateSettings(settings.copy(sfxVolume = it)) },
+                                    valueRange = 0f..1f,
+                                    colors = SliderDefaults.colors(thumbColor = EmberGold, activeTrackColor = EmberCopper)
+                                )
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Icon(Icons.Outlined.GraphicEq, contentDescription = null, tint = BellAmethystBright, modifier = Modifier.size(18.dp))
+                                    SectionLabel("${stringResource(R.string.opt_drone_vol)}: ${(settings.droneVolume * 100).toInt()}%")
+                                }
+                                Slider(
+                                    value = settings.droneVolume,
+                                    onValueChange = { onUpdateSettings(settings.copy(droneVolume = it)) },
+                                    valueRange = 0f..1f,
+                                    colors = SliderDefaults.colors(thumbColor = BellAmethystBright, activeTrackColor = BellAmethyst)
+                                )
+                            }
+                        }
                     }
 
                     3 -> {
-                        Text(
-                            text = "100% offline · Suma kontrolna profilu: $checksum",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = ShieldCyan
-                        )
-                        Button(
-                            onClick = {
-                                val exported = onExportEmber1()
-                                clipboard.setText(AnnotatedString(exported))
-                                importText = exported
-                                statusMsg = "Skopiowano kod EMBER1. do schowka."
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = EmberCopper, contentColor = AbyssVoid),
-                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("export_ember1_button")
-                        ) {
-                            Text(stringResource(R.string.opt_export), style = MaterialTheme.typography.labelLarge)
+                        // Overall records banner
+                        GothicPanel(topAccent = EmberGold, bottomAccent = BellAmethystBright, contentPadding = 14.dp) {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                SectionLabel("KRONIKA REKORDÓW")
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    ProfileMetric("REKORD PB", formatRunTime(profile.bestTimeSec), EmberGold)
+                                    ProfileMetric("ZABÓJSTWA", "${profile.bestKills}", BoneText)
+                                    ProfileMetric("SERIA", "×${profile.bestStreak}", ThreatCrimson)
+                                    ProfileMetric("BIEGI", "${profile.totalRuns}", BellAmethystBright)
+                                }
+                            }
                         }
-                        OutlinedTextField(
-                            value = importText,
-                            onValueChange = { importText = it },
-                            label = { Text("EMBER1.<SUMA>.<DANE>", style = MaterialTheme.typography.labelMedium) },
-                            maxLines = 4,
-                            modifier = Modifier.fillMaxWidth().testTag("import_ember1_input")
-                        )
-                        OutlinedButton(
-                            onClick = {
-                                statusMsg = onImportEmber1(importText).fold(
-                                    onSuccess = { "Profil EMBER1. zaimportowany pomyślnie." },
-                                    onFailure = { it.message ?: "Błąd importu EMBER1." }
-                                )
-                            },
-                            border = BorderStroke(1.dp, EmberCopper),
-                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("import_ember1_button")
-                        ) {
-                            Text(stringResource(R.string.opt_import), style = MaterialTheme.typography.labelLarge, color = BoneText)
+
+                        // Per-class records & progress bars for all 7 classes
+                        GothicPanel(topAccent = BellAmethystBright, bottomAccent = EmberCopper, contentPadding = 14.dp) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                SectionLabel("POSTĘP I REKORDY KLAS")
+                                val maxTime = profile.bestTimeSec.coerceAtLeast(30f)
+                                PlayerClass.entries.forEach { pc ->
+                                    val best = profile.bestPerClass[pc.name] ?: 0f
+                                    val frac = (best / maxTime).coerceIn(0f, 1f)
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text(
+                                                text = pc.displayName,
+                                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                                color = BoneText
+                                            )
+                                            Text(
+                                                text = if (best > 0f) formatRunTime(best) else "—",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = if (best > 0f) Color(pc.colorHex) else AshText
+                                            )
+                                        }
+                                        GothicStatBar("", frac, Color(pc.colorHex))
+                                    }
+                                }
+                            }
                         }
-                        OutlinedButton(
-                            onClick = {
-                                statusMsg = onRestoreBackup().fold(
-                                    onSuccess = { "Przywrócono „Poprzedni profil”." },
-                                    onFailure = { it.message ?: "Brak kopii zapasowej." }
+
+                        // EMBER1. Export / Import card
+                        GothicPanel(topAccent = ShieldCyan, bottomAccent = EmberCopper, contentPadding = 14.dp) {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    SectionLabel("ZAPIS PRZENOŚNY EMBER1.")
+                                    BadgeChip("SHA #$checksum", ShieldCyan)
+                                }
+                                GothicRitualButton(
+                                    text = stringResource(R.string.opt_export),
+                                    tag = "export_ember1_button",
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    val exported = onExportEmber1()
+                                    clipboard.setText(AnnotatedString(exported))
+                                    importText = exported
+                                    statusMsg = "Skopiowano kod EMBER1. do schowka."
+                                }
+                                OutlinedTextField(
+                                    value = importText,
+                                    onValueChange = { importText = it },
+                                    label = { Text("EMBER1.<SUMA>.<DANE>", style = MaterialTheme.typography.labelMedium) },
+                                    maxLines = 4,
+                                    modifier = Modifier.fillMaxWidth().testTag("import_ember1_input")
                                 )
-                            },
-                            enabled = hasBackup,
-                            border = BorderStroke(1.dp, AshBorder),
-                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("restore_backup_button")
-                        ) {
-                            Text(
-                                text = stringResource(R.string.opt_restore_prev),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = if (hasBackup) BoneText else AshText.copy(alpha = 0.4f)
-                            )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    GothicSecondaryButton(
+                                        text = stringResource(R.string.opt_import),
+                                        accent = EmberCopper,
+                                        tag = "import_ember1_button",
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        statusMsg = onImportEmber1(importText).fold(
+                                            onSuccess = { "Profil EMBER1. zaimportowany pomyślnie." },
+                                            onFailure = { it.message ?: "Błąd importu EMBER1." }
+                                        )
+                                    }
+                                    GothicSecondaryButton(
+                                        text = "POPRZEDNI",
+                                        accent = BellAmethystBright,
+                                        tag = "restore_backup_button",
+                                        enabled = hasBackup,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        statusMsg = onRestoreBackup().fold(
+                                            onSuccess = { "Przywrócono „Poprzedni profil”." },
+                                            onFailure = { it.message ?: "Brak kopii zapasowej." }
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
 
                 if (statusMsg.isNotEmpty()) {
-                    Surface(
-                        color = ObsidianSurface,
-                        shape = RoundedCornerShape(6.dp),
-                        border = BorderStroke(1.dp, ShieldCyan.copy(alpha = 0.45f)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = statusMsg,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = BoneText,
-                            modifier = Modifier.padding(12.dp)
-                        )
+                    GothicPanel(topAccent = ShieldCyan, bottomAccent = ShieldCyan, contentPadding = 12.dp, modifier = Modifier.fillMaxWidth()) {
+                        Text(statusMsg, style = MaterialTheme.typography.bodyMedium, color = BoneText)
                     }
                 }
                 Spacer(modifier = Modifier.height(16.dp))
             }
         }
+    }
+}
+
+@Composable
+private fun PresetSummaryCard(
+    preset: QualityPreset,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val summary = buildString {
+        append(if (preset.shadowSize > 0) "Cień ${preset.shadowSize}" else "Bez cienia")
+        append(" · Par. ${preset.parallaxSteps}")
+        append("\n")
+        append(if (preset.bloomPasses > 0) "Bloom ${preset.bloomPasses}×" else "Prosty glow")
+        append(if (preset.fxaa) " · FXAA" else "")
+    }
+    GothicPanel(
+        topAccent = if (selected) EmberGold else AshBorder,
+        bottomAccent = if (selected) BellAmethystBright else AshBorder,
+        contentPadding = 10.dp,
+        onClick = onClick,
+        modifier = modifier
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = preset.label.uppercase(),
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    color = if (selected) EmberGold else BoneText
+                )
+                Text(
+                    text = "${(preset.autoScale * 100).toInt()}%",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (selected) BellAmethystBright else AshText
+                )
+            }
+            Text(
+                text = summary,
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 10.sp, lineHeight = 14.sp),
+                color = AshText
+            )
+        }
+    }
+}
+
+@Composable
+private fun ProfileMetric(label: String, value: String, color: Color) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(value, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = color)
+        Text(label, style = MaterialTheme.typography.labelMedium.copy(fontSize = 9.sp), color = AshText)
     }
 }
 
@@ -478,7 +658,7 @@ private fun OptionChip(
 ) {
     Surface(
         onClick = onClick,
-        color = if (selected) EmberCopper.copy(alpha = 0.25f) else ObsidianSurface,
+        color = if (selected) BellAmethyst.copy(alpha = 0.28f) else ObsidianSurface,
         shape = RoundedCornerShape(6.dp),
         border = BorderStroke(1.dp, if (selected) EmberGold else AshBorder),
         modifier = modifier.height(48.dp)
@@ -497,7 +677,8 @@ private fun OptionChip(
 }
 
 @Composable
-private fun ToggleRow(
+private fun IconToggleRow(
+    icon: ImageVector,
     label: String,
     checked: Boolean,
     tag: String,
@@ -506,16 +687,22 @@ private fun ToggleRow(
     Surface(
         color = ObsidianSurface,
         shape = RoundedCornerShape(6.dp),
-        border = BorderStroke(1.dp, AshBorder),
+        border = BorderStroke(1.dp, if (checked) BellAmethyst.copy(alpha = 0.55f) else AshBorder),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+                .padding(horizontal = 12.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (checked) EmberGold else AshText,
+                modifier = Modifier.size(20.dp)
+            )
             Text(
                 text = label,
                 style = MaterialTheme.typography.bodyLarge,
