@@ -286,6 +286,36 @@ enum class EnemyKind(
         980f, 2.25f, 2.6f, false, true,
         "Tytaniczna istota z płonącym okiem i wirującymi pierścieniami. W II fazie przywołuje burzę pocisków i sługi.",
         "Korzystaj z Pylonów, Idealnego Zrywu i parowania Dzwonem. Pokonanie daje +1 maks. tarczę i Artefakt."
+    ),
+    SAPPER(
+        13, "Saper Szczelin", "Inżynier Min Pustki",
+        155f, 0.98f, 2.9f, false, false,
+        "Stawia runiczne ładunki i wyrasta z nich tymczasowe kolce, zamykając bezpieczne przejścia.",
+        "Nie ścigaj go po arenie. Rozbrajaj presję, niszcząc go przed rozstawieniem kolejnych pułapek."
+    ),
+    MORTAR(
+        14, "Moździerz Pustki", "Artylerzysta Otchłani",
+        185f, 1.16f, 1.8f, false, false,
+        "Trzyma dystans i oznacza fragment areny przed bombardowaniem z góry.",
+        "Czerwony krąg to strefa śmierci. Zmień pozycję podczas odliczania i ukarz go po salwie."
+    ),
+    RIFTWEAVER(
+        15, "Tkacz Szczelin", "Kapłan Rozdarcia",
+        220f, 1.14f, 2.65f, false, false,
+        "Krąży wokół celu, wypluwa spiralne pociski i przyzywa sługi przez otwarte szczeliny.",
+        "Priorytetowy cel. Długie ignorowanie Tkacza zmienia arenę w gęstą sieć pocisków."
+    ),
+    HARPOONER(
+        16, "Łańcuchowy Oprawca", "Łowca na Uwięzi",
+        195f, 1.24f, 3.15f, false, false,
+        "Wystrzeliwuje kotwicę, która po trafieniu ściąga gracza w stronę niebezpiecznej strefy.",
+        "Zryw w bok zerwie łańcuch. Nie pozwól mu ustawić cię przy krawędzi."
+    ),
+    GATEKEEPER(
+        17, "Strażnik Bram Zaćmienia", "Strażnik Poziomu",
+        1580f, 2.48f, 2.1f, false, true,
+        "Monumentalny strażnik zamyka przejścia kolumnami energii, rozrzuca kliny pocisków i przyzywa elitarną eskortę.",
+        "Przeskakuj przez kolce, opuszczaj oznaczone strefy i atakuj po zakończeniu wachlarza pocisków."
     );
 
     val categoryLabel: String
@@ -341,6 +371,11 @@ enum class EnemyKind(
             MATRIARCH -> "${prefix}+${eff * 6}% obrażeń od strefy Dzwonu i Zrywu"
             INQUISITOR -> "${prefix}+${eff * 8}% obrażeń odbitych parowaniem"
             ARCHON -> "${prefix}+${eff * 7}% obr. w bossów, +${eff * 12} Odłamków za Archona"
+            SAPPER -> "${prefix}+${eff * 6}% obrażeń przeciw pułapkom i przyzwanym obiektom"
+            MORTAR -> "${prefix}+${eff * 6}% odporności na ostrzał obszarowy"
+            RIFTWEAVER -> "${prefix}+${eff * 5}% obrażeń przeciw przyzwanym sługom"
+            HARPOONER -> "${prefix}+${eff * 0.25f} s dłuższego okna na zerwanie łańcucha"
+            GATEKEEPER -> "${prefix}+${eff * 8}% obrażeń w Strażników, +${eff * 18} Odłamków za Strażnika"
         }
     }
 }
@@ -388,7 +423,10 @@ enum class EliteAffix(val label: String, val colorHex: Long) {
     NONE("", 0x00000000),
     ARMORED("Pancerna", 0xFF2DCAD9),
     FRENZIED("Szalona", 0xFFFFB703),
-    BLOOD("Krwawa", 0xFFE83340)
+    BLOOD("Krwawa", 0xFFE83340),
+    PHASED("Fazowa", 0xFF39D2C0),
+    BROOD("Rojowa", 0xFFFFC86B),
+    VOIDBOUND("Pustki", 0xFFC77DFF)
 }
 
 enum class StatusFlags(val bit: Int) {
@@ -609,6 +647,9 @@ data class HudSnapshot(
     val hdrActive: Boolean = false,
     val autoFireEnabled: Boolean = true,
     val frenzyActive: Boolean = false,
+    val altFireDescription: String = "",
+    val worldEventLabel: String = "",
+    val worldEventProgress: Float = 0f,
     val damageNumbers: List<DamageNumberHud> = emptyList(),
     val enemyMarkers: List<EnemyMarkerHud> = emptyList(),
     val radarBlips: List<RadarBlipHud> = emptyList()
