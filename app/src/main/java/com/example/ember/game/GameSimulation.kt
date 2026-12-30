@@ -1699,6 +1699,44 @@ class GameSimulation(
         narrate("Archon Zaćmienia rozrywa niebo. Zbliża się sąd ostateczny.", urgent = true)
     }
 
+    private fun spawnGatekeeperBoss() {
+        val slot = allocateEnemySlot() ?: return
+        val hp = EnemyKind.GATEKEEPER.baseHp * (1f + (wave / 5 - 1) * 0.48f) * settings.difficulty.enemyHpMult
+        eActive[slot] = true
+        eKind[slot] = EnemyKind.GATEKEEPER.id
+        eElite[slot] = EliteAffix.VOIDBOUND.ordinal
+        eStatus[slot] = 0
+        eX[slot] = 0f
+        eY[slot] = 1.35f
+        eZ[slot] = -12f
+        eVx[slot] = 0f
+        eVz[slot] = 0f
+        eYaw[slot] = 0f
+        eHp[slot] = hp
+        eMaxHp[slot] = hp
+        eHitFlash[slot] = 0f
+        eDissolve[slot] = 0f
+        eAttackTimer[slot] = 2.2f
+        eTelegraph[slot] = 0f
+        eStunTimer[slot] = 0f
+        eSlowTimer[slot] = 0f
+        eMarkTimer[slot] = 0f
+        ePulsePhase[slot] = 0f
+        eBossPhase[slot] = 1
+        activeBossSlot = slot
+        bossCutsceneFocusIdx = slot
+        triggerRipple(0f, -12f, 0.22f, 1.8f, 2.2f, 1.8f)
+        spawnDecal(0f, -12f, 7.5f, 2f)
+        spawnBurst(0f, 1.35f, -12f, 56, 0.35f, 1.8f, 2.2f, 13f)
+        cutsceneTimer = 0f
+        cutsceneAct = 0
+        cutsceneTitle = "STRAŻNIK BRAM ZAĆMIENIA"
+        cutsceneSubtitle = "Zamknij szczeliny. Rozbij strażnika, zanim odetnie drogę ucieczki."
+        mode = GameMode.CUTSCENE_BOSS
+        audio.playBossRoar()
+        narrate("Strażnik bram zaćmienia zamyka arenę. Uważaj na kolumny energii.", urgent = true)
+    }
+
     private fun allocateEnemySlot(): Int? {
         for (i in 0 until MAX_ENEMIES) {
             if (!eActive[i]) return i
@@ -1830,6 +1868,112 @@ class GameSimulation(
         spawnBurst(sx, eY[slot], sz, 10, 0.9f, 0.35f, 1.2f, 5f)
         if (eliteAffix != EliteAffix.NONE) {
             showSubtitle("ELITA: ${eliteAffix.label.uppercase()} ${kind.title.uppercase()}", 2.0f)
+        }
+    }
+
+    private fun updateWorldEvents(dt: Float) {
+        if (wave < 2) return
+        if (worldEventRemaining > 0f) {
+            worldEventRemaining = max(0f, worldEventRemaining - dt)
+            worldEventSpawnTimer -= dt
+            if (worldEventSpawnTimer <= 0f) {
+                when (worldEventType) {
+                    0 -> {
+                        val a = randFloat() * (PI.toFloat() * 2f)
+                        val r = 5f + randFloat() * 13f
+                        spawnHazard(cos(a) * r, sin(a) * r, 2.4f + randFloat() * 0.8f, 0)
+                    }
+                    1 -> {
+                        val a = randFloat() * (PI.toFloat() * 2f)
+                        val r = 7f + randFloat() * 11f
+                        spawnHazard(cos(a) * r, sin(a) * r, 2.1f, 1)
+                    }
+                    2 -> if (activeEnemyCount < MAX_ENEMIES - 8) spawnRandomEnemy(forceElite = true)
+                }
+                worldEventSpawnTimer = when (worldEventType) {
+                    0 -> 4.2f
+                    1 -> 5.3f
+                    else -> 6.4f
+                }
+            }
+            worldEventProgress = (1f - worldEventRemaining / 26f).coerceIn(0f, 1f)
+            if (worldEventRemaining <= 0f) {
+                showSubtitle("WYDARZENIE ZAKOŃCZONE", 1.5f)
+                worldEventType = -1
+                worldEventLabel = ""
+                worldEventProgress = 0f
+                worldEventCooldown = 42f
+            }
+        } else {
+            worldEventCooldown -= dt
+            if (worldEventCooldown <= 0f) {
+                worldEventType = nextEliteRandInt(3)
+                worldEventRemaining = 26f
+                worldEventSpawnTimer = 0.8f
+                worldEventProgress = 0f
+                worldEventLabel = when (worldEventType) {
+                    0 -> "KRWAWY DESZCZ"
+                    1 -> "KOLCE SZCZELIN"
+                    else -> "ELITARNY RÓJ"
+                }
+                showSubtitle("WYDARZENIE: ${worldEventLabel}", 2.2f)
+                narrate("Arena zmienia rytm. ${worldEventLabel.lowercase()}.", urgent = true)
+                audio.playCutsceneChord(1.08f)
+            }
+        }
+    }
+
+    private fun spawnHazard(x: Float, z: Float, radius: Float, type: Int) {
+        val idx = hazardCursor % MAX_HAZARDS
+        hazardCursor = (hazardCursor + 1) % MAX_HAZARDS
+        val safeRadius = radius.coerceIn(1.0f, 4.2f)
+        val maxCoord = ARENA_RADIUS - safeRadius - 1.0f
+        hActive[idx] = true
+        hX[idx] = x.coerceIn(-maxCoord, maxCoord)
+        hZ[idx] = z.coerceIn(-maxCoord, maxCoord)
+        hRadius[idx] = safeRadius
+        hTimer[idx] = when (type) {
+            1 -> 0.72f
+            2 -> 0.95f
+            else -> 0.88f
+        }
+        hLife[idx] = when (type) {
+            1 -> 2.8f
+            2 -> 0.45f
+            else -> 0.22f
+        }
+        hType[idx] = type.coerceIn(0, 2)
+        hAngle[idx] = randFloat() * (PI.toFloat() * 2f)
+        spawnDecal(hX[idx], hZ[idx], safeRadius * 0.82f, 2f)
+    }
+
+    private fun updateHazards(dt: Float) {
+        for (i in 0 until MAX_HAZARDS) {
+            if (!hActive[i]) continue
+            if (hTimer[i] > 0f) {
+                hTimer[i] = max(0f, hTimer[i] - dt)
+                if (hTimer[i] == 0f && hType[i] != 1) {
+                    val distance = hypot(px - hX[i], pz - hZ[i])
+                    if (distance < hRadius[i] + 0.55f) {
+                        hurtPlayer(hX[i], hZ[i], heavy = hType[i] == 2)
+                    }
+                    triggerRipple(hX[i], hZ[i], 2.2f, 0.3f, 0.2f, 1.35f)
+                    spawnBurst(hX[i], 0.5f, hZ[i], 18, 2.1f, 0.46f, 0.2f, 8.5f)
+                }
+            } else if (hType[i] == 1) {
+                val dx = px - hX[i]
+                val dz = pz - hZ[i]
+                val distance = hypot(dx, dz)
+                if (distance < hRadius[i] + 0.62f && distance > 0.001f) {
+                    val nx = dx / distance
+                    val nz = dz / distance
+                    px = hX[i] + nx * (hRadius[i] + 0.66f)
+                    pz = hZ[i] + nz * (hRadius[i] + 0.66f)
+                    hurtPlayer(hX[i], hZ[i], heavy = true)
+                }
+            }
+            hLife[i] -= dt
+            if (hLife[i] <= 0f) hActive[i] = false
         }
     }
 
