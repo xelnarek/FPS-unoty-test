@@ -59,6 +59,7 @@ class EmberRenderer(
     private var progWeapon: GlProgram? = null
     private var progEmissive: GlProgram? = null
     private var progShaft: GlProgram? = null
+    private var progFlame: GlProgram? = null
     private var progBloomExtract: GlProgram? = null
     private var progBloomBlur: GlProgram? = null
     private var progComposite: GlProgram? = null
@@ -131,6 +132,7 @@ class EmberRenderer(
         progWeapon = null
         progEmissive = null
         progShaft = null
+        progFlame = null
         progBloomExtract = null
         progBloomBlur = null
         progComposite = null
@@ -165,11 +167,11 @@ class EmberRenderer(
         }
 
         // Incrementally compile GLSL programs across subsequent frames so no single frame stalls
-        if (programInitStep < 11) {
+        if (programInitStep < 12) {
             compileNextPrograms(2)
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
             GLES30.glViewport(0, 0, screenW, screenH)
-            GLES30.glClearColor(0.028f, 0.035f, 0.058f, 1f)
+            GLES30.glClearColor(0.008f, 0.006f, 0.010f, 1f)
             GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
             return
         }
@@ -205,14 +207,14 @@ class EmberRenderer(
             fpsTimer = 0f
         }
 
-        // Dynamic atmosphere arc palette
+        // Deep obsidian / ash-gold / blood-crimson atmosphere palette
         val arc = sim.atmosphereArc
-        val lightR = lerp3(0.76f, 1.15f, 1.28f, arc)
-        val lightG = lerp3(0.84f, 0.82f, 0.44f, arc)
-        val lightB = lerp3(1.05f, 0.56f, 0.42f, arc)
-        val fogR = lerp3(0.042f, 0.11f, 0.16f, arc)
-        val fogG = lerp3(0.054f, 0.055f, 0.028f, arc)
-        val fogB = lerp3(0.095f, 0.045f, 0.042f, arc)
+        val lightR = lerp3(0.95f, 1.32f, 1.52f, arc)
+        val lightG = lerp3(0.76f, 0.72f, 0.34f, arc)
+        val lightB = lerp3(0.62f, 0.38f, 0.24f, arc)
+        val fogR = lerp3(0.011f, 0.038f, 0.068f, arc)
+        val fogG = lerp3(0.007f, 0.011f, 0.009f, arc)
+        val fogB = lerp3(0.011f, 0.010f, 0.011f, arc)
         val isCathedral = sim.settings.arena == ArenaType.CATHEDRAL
 
         // PASS 1: Tight 24-unit Shadow Depth Pass
@@ -268,8 +270,8 @@ class EmberRenderer(
             }
         }
 
-        // PASS 3: Selective HDR Bloom Pyramid
-        val bloomPasses = currentPreset.bloomPasses
+        // PASS 3: Selective HDR Bloom Pyramid (tight 2-pass cap when auto-res is active for higher FPS)
+        val bloomPasses = if (currentAutoRes) minOf(currentPreset.bloomPasses, 2) else currentPreset.bloomPasses
         if (bloomPasses > 0 && bloomFboA != 0 && bloomFboB != 0) {
             val bw = (renderW / 2).coerceAtLeast(1)
             val bh = (renderH / 2).coerceAtLeast(1)
@@ -317,7 +319,7 @@ class EmberRenderer(
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, if (bloomPasses > 0) bloomTexA else sceneColorTex)
         GLES30.glUniform1i(comp.loc("uBloom"), 1)
         GLES30.glUniform2f(comp.loc("uTexelSize"), 1f / renderW, 1f / renderH)
-        GLES30.glUniform1f(comp.loc("uBloomStrength"), if (bloomPasses > 0) 0.58f + sim.bloodEmber * 0.22f else 0f)
+        GLES30.glUniform1f(comp.loc("uBloomStrength"), if (bloomPasses > 0) 0.42f + sim.bloodEmber * 0.16f else 0f)
         GLES30.glUniform1f(comp.loc("uHdrEnabled"), if (sim.settings.hdrEnabled) 1f else 0f)
         val shakeScale = if (sim.settings.reducedShake) 0.22f else 1f
         GLES30.glUniform1f(comp.loc("uShockwave"), sim.shockwaveDistort * shakeScale)
@@ -362,9 +364,10 @@ class EmberRenderer(
                 5 -> progWeapon = GlProgram(ShaderSources.WEAPON_VS, ShaderSources.WEAPON_FS)
                 6 -> progEmissive = GlProgram(ShaderSources.EMISSIVE_VS, ShaderSources.EMISSIVE_FS)
                 7 -> progShaft = GlProgram(ShaderSources.SHAFT_VS, ShaderSources.SHAFT_FS)
-                8 -> progBloomExtract = GlProgram(ShaderSources.QUAD_VS, ShaderSources.BLOOM_EXTRACT_FS)
-                9 -> progBloomBlur = GlProgram(ShaderSources.QUAD_VS, ShaderSources.BLOOM_BLUR_FS)
-                10 -> progComposite = GlProgram(ShaderSources.QUAD_VS, ShaderSources.COMPOSITE_ACES_FS)
+                8 -> progFlame = GlProgram(ShaderSources.FLAME_VS, ShaderSources.FLAME_FS)
+                9 -> progBloomExtract = GlProgram(ShaderSources.QUAD_VS, ShaderSources.BLOOM_EXTRACT_FS)
+                10 -> progBloomBlur = GlProgram(ShaderSources.QUAD_VS, ShaderSources.BLOOM_BLUR_FS)
+                11 -> progComposite = GlProgram(ShaderSources.QUAD_VS, ShaderSources.COMPOSITE_ACES_FS)
                 else -> return
             }
             programInitStep++
@@ -568,26 +571,26 @@ class EmberRenderer(
             }
         }
 
-        // 6 sculpted bronze ritual braziers casting warm amber beacons around the abyss threshold
+        // 6 sculpted forged-iron ritual braziers (dark metal stands — separate animated fire tongues below!)
         for (i in 0 until 6) {
             val a = (i / 6f) * 6.28318f + 0.52f
             val r = 21.6f
             val bx = cos(a) * r
             val bz = sin(a) * r
-            val flicker = 0.72f + 0.28f * sin(sim.menuOrbitTime * 6.5f + i * 1.9f)
+            val flicker = 0.78f + 0.22f * sin(sim.menuOrbitTime * 6.8f + i * 1.9f)
             Matrix.setIdentityM(modelM, 0)
             Matrix.translateM(modelM, 0, bx, 0f, bz)
             GLES30.glUniformMatrix4fv(ar.loc("uModel"), 1, false, modelM, 0)
             GLES30.glUniform1f(ar.loc("uSwayAmount"), 0f)
-            GLES30.glUniform3f(ar.loc("uTint"), 0.88f, 0.62f, 0.36f)
-            GLES30.glUniform3f(ar.loc("uEmissive"), 0.92f * flicker, 0.36f * flicker, 0.08f * flicker)
-            GLES30.glUniform1f(ar.loc("uMetallic"), 0.86f)
+            GLES30.glUniform3f(ar.loc("uTint"), 0.36f, 0.26f, 0.19f)
+            GLES30.glUniform3f(ar.loc("uEmissive"), 0.055f * flicker, 0.015f * flicker, 0.004f * flicker)
+            GLES30.glUniform1f(ar.loc("uMetallic"), 0.90f)
             lib.brazier.draw()
         }
 
-        // 4 Arcane Pylons in ECLIPSE_ALTAR arena (glow bright crimson/amethyst when standing near!)
+        // 4 Arcane Pylons in ECLIPSE_ALTAR arena (crimson/gold glow when active!)
         if (sim.settings.arena == ArenaType.ECLIPSE_ALTAR) {
-            val pPulse = if (sim.pylonBoostActive) 1.15f else 0.48f + 0.18f * sin(sim.menuOrbitTime * 3.4f)
+            val pPulse = if (sim.pylonBoostActive) 1.05f else 0.42f + 0.16f * sin(sim.menuOrbitTime * 3.4f)
             for (a in sim.pylonAngles) {
                 val px = cos(a) * sim.pylonRadius
                 val pz = sin(a) * sim.pylonRadius
@@ -595,25 +598,49 @@ class EmberRenderer(
                 Matrix.translateM(modelM, 0, px, 0f, pz)
                 GLES30.glUniformMatrix4fv(ar.loc("uModel"), 1, false, modelM, 0)
                 GLES30.glUniform1f(ar.loc("uSwayAmount"), 0f)
-                GLES30.glUniform3f(ar.loc("uTint"), 0.48f, 0.34f, 0.56f)
-                GLES30.glUniform3f(ar.loc("uEmissive"), 0.95f * pPulse, 0.24f * pPulse, 0.85f * pPulse)
-                GLES30.glUniform1f(ar.loc("uMetallic"), 0.78f)
+                GLES30.glUniform3f(ar.loc("uTint"), 0.28f, 0.20f, 0.22f)
+                GLES30.glUniform3f(ar.loc("uEmissive"), 0.78f * pPulse, 0.16f * pPulse, 0.14f * pPulse)
+                GLES30.glUniform1f(ar.loc("uMetallic"), 0.84f)
                 lib.pylon.draw()
             }
         }
 
-        // The Cathedral Bell hovering at the crown of the arena (swings gently, pulses amethyst when ready!)
+        // Dark patinated Cathedral Bell overhead with subtle molten readiness rim (never a bright lavender blob!)
         val bellSwing = sin(sim.menuOrbitTime * 1.1f) * 4.5f + (1f - sim.bellCharge) * sin(sim.menuOrbitTime * 14f) * 12f
-        val bellGlow = if (sim.bellCharge >= 0.99f) 0.58f + 0.38f * sin(sim.menuOrbitTime * 3f) else 0.12f
+        val bellGlow = if (sim.bellCharge >= 0.99f) 0.55f + 0.35f * sin(sim.menuOrbitTime * 3f) else 0.10f
         Matrix.setIdentityM(modelM, 0)
-        Matrix.translateM(modelM, 0, 0f, if (isCathedral) 11.2f else 9.6f, 0f)
+        Matrix.translateM(modelM, 0, 0f, if (isCathedral) 12.6f else 11.4f, 0f)
         Matrix.rotateM(modelM, 0, bellSwing, 0f, 0f, 1f)
         GLES30.glUniformMatrix4fv(ar.loc("uModel"), 1, false, modelM, 0)
         GLES30.glUniform1f(ar.loc("uSwayAmount"), 0f)
-        GLES30.glUniform3f(ar.loc("uTint"), 0.92f, 0.76f, 0.58f)
-        GLES30.glUniform3f(ar.loc("uEmissive"), 0.62f * bellGlow, 0.26f * bellGlow, 1.12f * bellGlow)
-        GLES30.glUniform1f(ar.loc("uMetallic"), 0.92f)
+        GLES30.glUniform3f(ar.loc("uTint"), 0.42f, 0.30f, 0.22f)
+        GLES30.glUniform3f(ar.loc("uEmissive"), 0.26f * bellGlow, 0.10f * bellGlow, 0.03f * bellGlow)
+        GLES30.glUniform1f(ar.loc("uMetallic"), 0.94f)
         lib.bell.draw()
+
+        // Pass 2b: Animated living flames inside all 6 braziers (additive blending!)
+        val flProg = progFlame ?: return
+        GLES30.glEnable(GLES30.GL_BLEND)
+        GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE)
+        GLES30.glDepthMask(false)
+        GLES30.glDisable(GLES30.GL_CULL_FACE)
+        flProg.use()
+        GLES30.glUniformMatrix4fv(flProg.loc("uViewProj"), 1, false, viewProjM, 0)
+        GLES30.glUniform1f(flProg.loc("uTime"), sim.menuOrbitTime)
+        val locFlModel = flProg.loc("uModel")
+        val locFlPhase = flProg.loc("uPhase")
+        for (i in 0 until 6) {
+            val a = (i / 6f) * 6.28318f + 0.52f
+            val r = 21.6f
+            Matrix.setIdentityM(modelM, 0)
+            Matrix.translateM(modelM, 0, cos(a) * r, 0f, sin(a) * r)
+            GLES30.glUniformMatrix4fv(locFlModel, 1, false, modelM, 0)
+            GLES30.glUniform1f(locFlPhase, i * 1.37f)
+            lib.brazierFlame.draw()
+        }
+        GLES30.glEnable(GLES30.GL_CULL_FACE)
+        GLES30.glDepthMask(true)
+        GLES30.glDisable(GLES30.GL_BLEND)
     }
 
     private fun renderEnemies(
@@ -768,8 +795,8 @@ class EmberRenderer(
         sh.use()
         GLES30.glUniformMatrix4fv(sh.loc("uViewProj"), 1, false, viewProjM, 0)
         GLES30.glUniform3f(sh.loc("uCamPos"), sim.camX, sim.camY, sim.camZ)
-        GLES30.glUniform3f(sh.loc("uColor"), 0.42f, 0.22f, 0.72f)
-        GLES30.glUniform1f(sh.loc("uAlpha"), 0.14f)
+        GLES30.glUniform3f(sh.loc("uColor"), 0.56f, 0.20f, 0.07f)
+        GLES30.glUniform1f(sh.loc("uAlpha"), 0.09f)
 
         Matrix.setIdentityM(modelM, 0)
         Matrix.translateM(modelM, 0, 0f, -0.5f, 0f)
@@ -786,17 +813,23 @@ class EmberRenderer(
         val lib = meshes ?: return
         val tex = textures ?: return
         GLES30.glClear(GLES30.GL_DEPTH_BUFFER_BIT)
-        Matrix.perspectiveM(projM, 0, 68f, aspect, 0.05f, 10f)
+        val isPortrait = aspect < 0.85f
+        val fov = if (isPortrait) 76f else 68f
+        val wx = if (isPortrait) 0.16f else 0.32f
+        val wy = if (isPortrait) -0.25f else -0.28f
+        val wz = if (isPortrait) -0.60f else -0.64f
+        val yawDeg = if (isPortrait) 11f else -6f
+        Matrix.perspectiveM(projM, 0, fov, aspect, 0.05f, 10f)
         wp.use()
         Matrix.setIdentityM(modelM, 0)
         Matrix.translateM(
             modelM, 0,
-            0.34f + sim.weaponSwayX,
-            -0.30f + sim.weaponSwayY - sim.weaponRecoil * 0.03f,
-            -0.66f + sim.weaponRecoil * 0.11f
+            wx + sim.weaponSwayX,
+            wy + sim.weaponSwayY - sim.weaponRecoil * 0.03f,
+            wz + sim.weaponRecoil * 0.11f
         )
         Matrix.rotateM(modelM, 0, sim.weaponRecoil * 9.5f, 1f, 0f, 0f)
-        Matrix.rotateM(modelM, 0, -6f, 0f, 1f, 0f)
+        Matrix.rotateM(modelM, 0, yawDeg, 0f, 1f, 0f)
         GLES30.glUniformMatrix4fv(wp.loc("uModel"), 1, false, modelM, 0)
         GLES30.glUniformMatrix4fv(wp.loc("uViewProj"), 1, false, projM, 0)
         GLES30.glUniform3f(wp.loc("uCamPos"), 0f, 0f, 0f)
@@ -906,8 +939,18 @@ class EmberRenderer(
     private fun rebuildRenderTargets() {
         deleteFbos()
         val scale = if (currentAutoRes) currentPreset.autoScale else 1.0f
-        renderW = (screenW * scale).toInt().coerceAtLeast(320)
-        renderH = (screenH * scale).toInt().coerceAtLeast(240)
+        var rw = (screenW * scale).toInt().coerceAtLeast(320)
+        var rh = (screenH * scale).toInt().coerceAtLeast(240)
+        // Smart fill-rate cap for smooth FPS on dense displays & streaming emulator
+        val maxLongSide = if (currentAutoRes) 960 else 1280
+        val longSide = max(rw, rh)
+        if (longSide > maxLongSide) {
+            val down = maxLongSide.toFloat() / longSide.toFloat()
+            rw = (rw * down).toInt().coerceAtLeast(320)
+            rh = (rh * down).toInt().coerceAtLeast(240)
+        }
+        renderW = rw
+        renderH = rh
 
         val internalFmt = if (hasFloatBuffer) GLES30.GL_RGBA16F else GLES30.GL_RGBA8
         val type = if (hasFloatBuffer) GLES30.GL_HALF_FLOAT else GLES30.GL_UNSIGNED_BYTE
@@ -1024,7 +1067,7 @@ class EmberRenderer(
         textures?.release()
         listOf(
             progShadow, progSky, progFloor, progArena, progEnemy, progWeapon,
-            progEmissive, progShaft, progBloomExtract, progBloomBlur, progComposite
+            progEmissive, progShaft, progFlame, progBloomExtract, progBloomBlur, progComposite
         ).forEach { it?.release() }
     }
 }

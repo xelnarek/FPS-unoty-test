@@ -440,7 +440,12 @@ class GameSimulation(
         } else {
             mode = GameMode.FLY_IN
             flyInTimer = 0f
-            showSubtitle("PRÓG ${settings.arena.label.uppercase()} OTWIERA SIĘ", 2.2f)
+            val entryLine = when (settings.arena) {
+                ArenaType.OPEN_ABYSS -> "OTCHŁAŃ ROZSTĘPUJE SIĘ"
+                ArenaType.CATHEDRAL -> "KATEDRA DZWONU PRZEBUDZA SIĘ"
+                ArenaType.ECLIPSE_ALTAR -> "ZAĆMIENIE POCHŁANIA OŁTARZ"
+            }
+            showSubtitle(entryLine, 2.2f)
         }
         audio.setPaused(false)
         audio.playCathedralVoice()
@@ -1773,6 +1778,30 @@ class GameSimulation(
 
     private fun respawnAmbientAsh(i: Int) {
         ptActive[i] = true
+        if (i >= 48) {
+            // Dedicated rising flame sparks & ember smoke from the 6 arena braziers (zero extra allocations!)
+            val bIdx = i % 6
+            val angle = (bIdx / 6f) * 6.28318f + 0.52f
+            val bx = cos(angle) * 21.6f
+            val bz = sin(angle) * 21.6f
+            ptX[i] = bx + (randFloat() - 0.5f) * 1.1f
+            ptY[i] = 2.65f + randFloat() * 0.8f
+            ptZ[i] = bz + (randFloat() - 0.5f) * 1.1f
+            ptVx[i] = (randFloat() - 0.5f) * 0.9f
+            ptVy[i] = 2.4f + randFloat() * 2.2f
+            ptVz[i] = (randFloat() - 0.5f) * 0.9f
+            ptMaxLife[i] = 0.85f + randFloat() * 1.25f
+            ptLife[i] = ptMaxLife[i]
+            val isSmoke = (i % 4 == 0)
+            if (isSmoke) {
+                ptSize[i] = 0.22f + randFloat() * 0.24f
+                ptR[i] = 0.14f; ptG[i] = 0.08f; ptB[i] = 0.07f
+            } else {
+                ptSize[i] = 0.07f + randFloat() * 0.10f
+                ptR[i] = 2.4f; ptG[i] = 0.92f + randFloat() * 0.55f; ptB[i] = 0.16f
+            }
+            return
+        }
         val a = randFloat() * 6.283f
         val r = randFloat() * 24f
         ptX[i] = cos(a) * r
@@ -1783,12 +1812,12 @@ class GameSimulation(
         ptVz[i] = (randFloat() - 0.5f) * 1.1f
         ptMaxLife[i] = 4f + randFloat() * 5f
         ptLife[i] = ptMaxLife[i]
-        ptSize[i] = 0.08f + randFloat() * 0.14f
-        val ember = randFloat() > 0.58f
+        ptSize[i] = 0.06f + randFloat() * 0.11f
+        val ember = randFloat() > 0.35f
         if (ember) {
-            ptR[i] = 1.75f; ptG[i] = 0.78f; ptB[i] = 0.25f
+            ptR[i] = 2.0f; ptG[i] = 0.68f; ptB[i] = 0.16f
         } else {
-            ptR[i] = 0.62f; ptG[i] = 0.42f; ptB[i] = 0.92f
+            ptR[i] = 1.25f; ptG[i] = 0.18f; ptB[i] = 0.12f
         }
     }
 
