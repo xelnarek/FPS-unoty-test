@@ -1081,6 +1081,120 @@ class GameSimulation(
         audio.playFire(0.90f + randFloat() * 0.20f)
     }
 
+    private fun triggerAltFire() {
+        if (altFireCooldown > 0f || mode != GameMode.PLAYING) return
+        val pc = settings.selectedClass
+        val colorR = ((pc.colorHex shr 16) and 0xFF) / 255f
+        val colorG = ((pc.colorHex shr 8) and 0xFF) / 255f
+        val colorB = (pc.colorHex and 0xFF) / 255f
+        val baseDamage = pc.damage * dmgMult * altFireDamageMult * (1f + bloodEmber * 0.18f)
+        altFireCooldown = altFireCooldownBase * (if (pylonBoostActive) 0.82f else 1f)
+        weaponRecoil = max(weaponRecoil, 1.35f)
+        shakeMag = max(shakeMag, 0.42f)
+        lastFlashR = colorR; lastFlashG = colorG; lastFlashB = colorB
+        lastFlashStrength = 1.45f
+        speedPulse = max(speedPulse, 0.38f)
+
+        when (pc) {
+            PlayerClass.WANDERER -> spawnAltShot(0f, 0f, baseDamage * 3.2f, 5, 0.50f, colorR, colorG, colorB)
+            PlayerClass.LANCER -> {
+                for (offset in -1..1) spawnAltShot(offset * 0.028f, 0f, baseDamage * 1.65f, 6, 0.27f, 0.18f, 0.86f, 1.25f)
+            }
+            PlayerClass.REAPER -> {
+                for (pellet in 0 until 11) {
+                    val spread = (pellet - 5) * 0.036f
+                    spawnAltShot(spread, (randFloat() - 0.5f) * 0.035f, baseDamage * 0.72f, 0, 0.26f, 1.65f, 0.24f, 0.30f)
+                }
+            }
+            PlayerClass.CANTOR -> {
+                var hits = 0
+                for (i in 0 until MAX_ENEMIES) {
+                    if (!eActive[i] || eDissolve[i] > 0f) continue
+                    val d = hypot(eX[i] - px, eZ[i] - pz)
+                    if (d <= 10.5f) {
+                        damageEnemy(i, baseDamage * 2.25f, isCrit = true)
+                        eStunTimer[i] = max(eStunTimer[i], if (EnemyKind.entries[eKind[i]].isBoss) 0.42f else 1.05f)
+                        eStatus[i] = eStatus[i] or StatusFlags.STUNNED.bit
+                        hits++
+                    }
+                }
+                triggerRipple(px, pz, 0.55f, 0.22f, 1.9f, 1.8f)
+                spawnBurst(px, 1.0f, pz, 34, 0.55f, 0.28f, 1.9f, 9.5f)
+                showSubtitle("REZON KATEDRY · $hits CELÓW", 1.7f)
+            }
+            PlayerClass.ORACLE_HUNTER -> {
+                val targets = (0 until MAX_ENEMIES)
+                    .filter { eActive[it] && eDissolve[it] <= 0f }
+                    .sortedBy { hypot(eX[it] - px, eZ[it] - pz) }
+                    .take(4)
+                for (idx in targets) {
+                    eMarkTimer[idx] = max(eMarkTimer[idx], 6.2f)
+                    eStatus[idx] = eStatus[idx] or StatusFlags.MARKED.bit
+                    damageEnemy(idx, baseDamage * 1.75f, isCrit = true)
+                }
+                if (targets.isEmpty()) spawnAltShot(0f, 0f, baseDamage * 2.8f, 2, 0.4f, 1.5f, 0.84f, 0.25f)
+                showSubtitle("PIĘTNO ZAĆMIENIA · ${targets.size} ZNACZONYCH", 1.7f)
+            }
+            PlayerClass.PENITENT -> {
+                val riskBonus = if (shield <= 1f) 1.65f else 1f
+                spawnAltShot(0f, 0f, baseDamage * 4.4f * riskBonus, 2, 0.72f, 2.1f, 0.12f, 0.18f)
+            }
+            PlayerClass.WARDEN -> {
+                var hits = 0
+                for (i in 0 until MAX_ENEMIES) {
+                    if (!eActive[i] || eDissolve[i] > 0f) continue
+                    val dx = eX[i] - px
+                    val dz = eZ[i] - pz
+                    val d = hypot(dx, dz)
+                    if (d <= 9.5f) {
+                        damageEnemy(i, baseDamage * 1.85f, isCrit = false)
+                        if (d > 0.01f && !EnemyKind.entries[eKind[i]].isBoss) {
+                            eVx[i] += dx / d * 10f
+                            eVz[i] += dz / d * 10f
+                        }
+                        hits++
+                    }
+                }
+                shield = min(maxShield, shield + 0.75f)
+                triggerRipple(px, pz, 0.18f, 0.92f, 0.76f, 1.9f)
+                spawnBurst(px, 0.9f, pz, 26, 0.18f, 1.0f, 0.78f, 8f)
+                showSubtitle("BASTION · IMPULS OCHRONNY · $hits CELÓW", 1.8f)
+            }
+        }
+        audio.playBell()
+    }
+
+    private fun spawnAltShot(
+        yawOffset: Float, pitchOffset: Float, damage: Float, pierce: Int,
+        radius: Float, cr: Float, cg: Float, cb: Float
+    ) {
+        val fwdX = -sin(yaw) * cos(pitch)
+        val fwdY = sin(pitch)
+        val fwdZ = -cos(yaw) * cos(pitch)
+        val rightX = cos(yaw)
+        val rightZ = -sin(yaw)
+        val dirX = fwdX + rightX * yawOffset
+        val dirY = fwdY + pitchOffset
+        val dirZ = fwdZ + rightZ * yawOffset
+        val len = sqrt(dirX * dirX + dirY * dirY + dirZ * dirZ).coerceAtLeast(0.001f)
+        spawnProjectile(
+            friendly = true,
+            x = camX + fwdX * 0.9f + rightX * 0.22f,
+            y = camY + fwdY * 0.9f - 0.14f,
+            z = camZ + fwdZ * 0.9f + rightZ * 0.22f,
+            vx = dirX / len * 58f,
+            vy = dirY / len * 58f,
+            vz = dirZ / len * 58f,
+            dmg = damage,
+            pierce = pierce + pierceCount,
+            radius = radius,
+            life = 2.1f,
+            cr = cr * 1.55f,
+            cg = cg * 1.55f,
+            cb = cb * 1.55f
+        )
+    }
+
     private fun tryTriggerUlt() {
         if (ultCharge < 1f) return
         ultCharge = 0f
@@ -1158,7 +1272,7 @@ class GameSimulation(
 
         for (i in 0 until MAX_ENEMIES) {
             if (!eActive[i] || eDissolve[i] > 0f) continue
-            val isBoss = eKind[i] == EnemyKind.ARCHON.id
+            val isBoss = EnemyKind.entries[eKind[i]].isBoss
             eStunTimer[i] = max(eStunTimer[i], if (isBoss) 0.7f else 2.4f)
             eStatus[i] = eStatus[i] or StatusFlags.STUNNED.bit
             damageEnemy(i, 42f * dmgMult, isCrit = reflected > 0)
@@ -1179,20 +1293,25 @@ class GameSimulation(
         }
     }
 
-    private fun spawnArchonBoss() {
+    private fun spawnArchonBoss() = spawnBoss(EnemyKind.ARCHON)
+
+    private fun spawnGatekeeperBoss() = spawnBoss(EnemyKind.GATEKEEPER)
+
+    private fun spawnBoss(kind: EnemyKind) {
         var slot = -1
         for (i in 0 until MAX_ENEMIES) {
             if (!eActive[i]) { slot = i; break }
         }
         if (slot == -1) slot = 0
 
-        val hp = EnemyKind.ARCHON.baseHp * (1f + (wave / 3 - 1) * 0.55f)
+        val hpScale = 1f + (wave / 3 - 1).coerceAtLeast(0) * 0.48f
+        val hp = kind.baseHp * hpScale
         eActive[slot] = true
-        eKind[slot] = EnemyKind.ARCHON.id
-        eElite[slot] = EliteAffix.BLOOD.ordinal
+        eKind[slot] = kind.id
+        eElite[slot] = if (kind == EnemyKind.GATEKEEPER) EliteAffix.VOIDBOUND.ordinal else EliteAffix.BLOOD.ordinal
         eStatus[slot] = 0
         eX[slot] = 0f
-        eY[slot] = 5.4f
+        eY[slot] = if (kind == EnemyKind.GATEKEEPER) 2.5f else 5.4f
         eZ[slot] = -12f
         eVx[slot] = 0f
         eVz[slot] = 0f
@@ -1213,12 +1332,15 @@ class GameSimulation(
 
         triggerRipple(0f, -12f, 1.4f, 0.25f, 0.28f, 1.6f)
         spawnDecal(0f, -12f, 6.2f, 1f)
-        spawnBurst(0f, 5.4f, -12f, 45, 1.8f, 0.55f, 0.25f, 11f)
-
+        spawnBurst(0f, eY[slot], -12f, 56, 1.8f, 0.55f, 0.25f, 11f)
         cutsceneTimer = 0f
         cutsceneAct = 0
-        cutsceneTitle = "ARCHON ZAĆMIENIA"
-        cutsceneSubtitle = "Władca Pękniętego Oka zstępuje na arenę!"
+        cutsceneTitle = kind.title.uppercase()
+        cutsceneSubtitle = if (kind == EnemyKind.GATEKEEPER) {
+            "Strażnik Bram Zaćmienia zamyka arenę. Przetrwaj jego próbę."
+        } else {
+            "Władca Pękniętego Oka zstępuje na arenę!"
+        }
         mode = GameMode.CUTSCENE_BOSS
         audio.playBossRoar()
     }
@@ -1232,17 +1354,23 @@ class GameSimulation(
 
         val kindRoll = randFloat()
         val kind = when {
-            wave >= 2 && kindRoll > 0.80f -> EnemyKind.ORACLE
-            wave >= 2 && kindRoll > 0.58f -> EnemyKind.CULTIST
-            kindRoll > 0.34f -> EnemyKind.SPIDER
+            wave >= 5 && kindRoll > 0.91f -> EnemyKind.RIFTWEAVER
+            wave >= 4 && kindRoll > 0.82f -> EnemyKind.MORTAR
+            wave >= 3 && kindRoll > 0.72f -> EnemyKind.BRUTE
+            wave >= 2 && kindRoll > 0.60f -> EnemyKind.WRAITH
+            wave >= 2 && kindRoll > 0.48f -> EnemyKind.ORACLE
+            wave >= 2 && kindRoll > 0.34f -> EnemyKind.CULTIST
+            kindRoll > 0.20f -> EnemyKind.SPIDER
             else -> EnemyKind.SQUID
         }
         val eliteAffix = if (forceElite) {
-            val eRoll = nextEliteRandInt(3)
-            when (eRoll) {
+            when (nextEliteRandInt(6)) {
                 0 -> EliteAffix.ARMORED
                 1 -> EliteAffix.FRENZIED
-                else -> EliteAffix.BLOOD
+                2 -> EliteAffix.BLOOD
+                3 -> EliteAffix.PHASED
+                4 -> EliteAffix.BROOD
+                else -> EliteAffix.VOIDBOUND
             }
         } else EliteAffix.NONE
 
@@ -1250,11 +1378,13 @@ class GameSimulation(
         val dist = 16.5f + randFloat() * 5.2f
         val sx = cos(angle) * dist
         val sz = sin(angle) * dist
-
         val hpScale = (1f + (wave - 1) * 0.20f) * when (eliteAffix) {
             EliteAffix.ARMORED -> 2.1f
             EliteAffix.FRENZIED -> 1.5f
             EliteAffix.BLOOD -> 1.85f
+            EliteAffix.PHASED -> 1.55f
+            EliteAffix.BROOD -> 1.7f
+            EliteAffix.VOIDBOUND -> 2.0f
             EliteAffix.NONE -> 1.0f
         }
         val hp = kind.baseHp * hpScale
@@ -1266,10 +1396,13 @@ class GameSimulation(
         eX[slot] = sx
         eY[slot] = when (kind) {
             EnemyKind.SQUID -> 2.3f + randFloat() * 1.1f
-            EnemyKind.SPIDER -> 0.75f
+            EnemyKind.SPIDER, EnemyKind.BRUTE, EnemyKind.MORTAR -> 0.75f
             EnemyKind.ORACLE -> 3.0f + randFloat() * 0.9f
             EnemyKind.CULTIST -> 1.45f
             EnemyKind.ARCHON -> 5.4f
+            EnemyKind.WRAITH -> 1.9f
+            EnemyKind.RIFTWEAVER -> 2.8f
+            EnemyKind.GATEKEEPER -> 2.4f
         }
         eZ[slot] = sz
         eVx[slot] = 0f
@@ -1279,7 +1412,7 @@ class GameSimulation(
         eMaxHp[slot] = hp
         eHitFlash[slot] = 0f
         eDissolve[slot] = 0f
-        eAttackTimer[slot] = 1.3f + randFloat() * 1.4f
+        eAttackTimer[slot] = 1.05f + randFloat() * 1.45f
         eTelegraph[slot] = 0f
         eStunTimer[slot] = 0f
         eSlowTimer[slot] = 0f
@@ -1287,7 +1420,14 @@ class GameSimulation(
         ePulsePhase[slot] = randFloat() * 6.28f
         eBossPhase[slot] = 1
 
-        spawnBurst(sx, eY[slot], sz, 10, 0.9f, 0.35f, 1.2f, 5f)
+        val tint = when (kind) {
+            EnemyKind.BRUTE -> 0.7f
+            EnemyKind.WRAITH -> 1.2f
+            EnemyKind.MORTAR -> 0.55f
+            EnemyKind.RIFTWEAVER -> 1.4f
+            else -> 1f
+        }
+        spawnBurst(sx, eY[slot], sz, 12, 0.9f * tint, 0.35f, 1.2f * tint, 5.5f)
         if (eliteAffix != EliteAffix.NONE) {
             showSubtitle("ELITA: ${eliteAffix.label.uppercase()} ${kind.title.uppercase()}", 2.0f)
         }
