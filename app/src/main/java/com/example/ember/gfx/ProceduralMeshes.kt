@@ -78,6 +78,11 @@ class MeshLibrary {
     val herald = ProceduralMeshes.miniBossHerald()
     val matriarch = ProceduralMeshes.miniBossMatriarch()
     val inquisitor = ProceduralMeshes.miniBossInquisitor()
+    val sapper = ProceduralMeshes.enemySapper()
+    val mortar = ProceduralMeshes.enemyMortar()
+    val riftweaver = ProceduralMeshes.enemyRiftweaver()
+    val harpooner = ProceduralMeshes.enemyHarpooner()
+    val gatekeeper = ProceduralMeshes.enemyGatekeeper()
     val archon = ProceduralMeshes.enemyArchon()
     val distantSpire = ProceduralMeshes.distantSpire()
     val brazier = ProceduralMeshes.brazier()
@@ -101,7 +106,8 @@ class MeshLibrary {
         listOf(
             arenaFloor, column, obelisk, cathedralArch, banner, bell,
             squid, spider, oracle, cultist, wraith, juggernaut,
-            leech, seraph, sentinel, herald, matriarch, inquisitor, archon,
+            leech, seraph, sentinel, herald, matriarch, inquisitor,
+            sapper, mortar, riftweaver, harpooner, gatekeeper, archon,
             distantSpire, brazier, brazierFlame, pylon, shrine,
             weapon, weaponLancer, weaponReaper, weaponCantor,
             weaponSunburst, weaponMortar, weaponBastion,
@@ -519,6 +525,130 @@ object ProceduralMeshes {
             mb.addTaperedSpike(side * 0.78f, 0.85f, 0f, side * 1.48f, 1.92f, -0.18f, 0.32f, 0.05f, 4)
             mb.addBox(side * 1.08f, 0.10f, 0.42f, 0.44f, 0.92f, 0.56f)
             mb.addTaperedSpike(side * 1.08f, -0.25f, 0.55f, side * 1.12f, -0.78f, 0.82f, 0.18f, 0.03f, 4)
+        }
+        return mb.build()
+    }
+
+    fun enemySapper(): MeshBuffer {
+        val mb = MeshBuilder()
+        // Compact armoured saboteur with a sealed visor and paired mine canisters.
+        mb.addBox(0f, 0.18f, 0f, 0.92f, 1.25f, 0.62f)
+        mb.addLathe(
+            floatArrayOf(0.06f, 0.30f, 0.38f, 0.26f, 0.05f),
+            floatArrayOf(1.48f, 1.28f, 1.02f, 0.78f, 0.68f),
+            8
+        )
+        mb.addBox(-0.54f, 0.15f, 0.05f, 0.22f, 0.76f, 0.28f)
+        mb.addBox(0.54f, 0.15f, 0.05f, 0.22f, 0.76f, 0.28f)
+        mb.addBox(-0.36f, -0.55f, 0f, 0.28f, 0.58f, 0.32f)
+        mb.addBox(0.36f, -0.55f, 0f, 0.28f, 0.58f, 0.32f)
+        for (side in -1..1 step 2) {
+            mb.addLathe(
+                floatArrayOf(0.05f, 0.20f, 0.23f, 0.12f),
+                floatArrayOf(-0.02f, -0.16f, -0.45f, -0.62f),
+                6, cx = side * 0.62f, cy = 0.25f, cz = 0.12f
+            )
+            mb.addTaperedSpike(side * 0.44f, 0.42f, -0.10f, side * 0.62f, 0.88f, -0.30f, 0.11f, 0.02f, 4)
+        }
+        return mb.build()
+    }
+
+    fun enemyMortar(): MeshBuffer {
+        val mb = MeshBuilder()
+        // Stationary artillery idol: broad anchored base, elevated barrel and dorsal mortar tubes.
+        mb.addLathe(
+            floatArrayOf(0.38f, 0.72f, 0.92f, 0.78f, 0.50f, 0.35f),
+            floatArrayOf(-0.82f, -0.58f, -0.20f, 0.28f, 0.72f, 1.05f),
+            10
+        )
+        mb.addBox(0f, 0.48f, -0.18f, 0.76f, 0.52f, 0.92f)
+        mb.addTaperedSpike(0f, 0.68f, -0.35f, 0f, 1.12f, -1.42f, 0.34f, 0.22f, 8)
+        mb.addLathe(
+            floatArrayOf(0.22f, 0.28f, 0.24f, 0.18f),
+            floatArrayOf(0.72f, 0.90f, 1.16f, 1.34f),
+            8, cx = -0.48f, cz = 0.08f
+        )
+        mb.addLathe(
+            floatArrayOf(0.22f, 0.28f, 0.24f, 0.18f),
+            floatArrayOf(0.72f, 0.90f, 1.16f, 1.34f),
+            8, cx = 0.48f, cz = 0.08f
+        )
+        for (i in 0 until 6) {
+            val a = i * (PI.toFloat() * 2f / 6f)
+            mb.addTaperedSpike(cos(a) * 0.66f, -0.02f, sin(a) * 0.66f, cos(a) * 0.95f, 0.15f, sin(a) * 0.95f, 0.12f, 0.02f, 4)
+        }
+        return mb.build()
+    }
+
+    fun enemyRiftweaver(): MeshBuffer {
+        val mb = MeshBuilder()
+        // Floating void priest wrapped in a broken rotating lattice of rift tendrils.
+        mb.addLathe(
+            floatArrayOf(0.04f, 0.28f, 0.54f, 0.48f, 0.30f, 0.06f),
+            floatArrayOf(1.72f, 1.34f, 0.72f, 0.18f, -0.52f, -1.05f),
+            9
+        )
+        mb.addLathe(
+            floatArrayOf(0.05f, 0.30f, 0.38f, 0.02f),
+            floatArrayOf(2.08f, 1.82f, 1.53f, 1.32f),
+            9
+        )
+        for (i in 0 until 9) {
+            val a = i * (PI.toFloat() * 2f / 9f)
+            val sx = cos(a); val sz = sin(a)
+            mb.addTaperedSpike(sx * 0.32f, 0.25f, sz * 0.32f, sx * 1.18f, -0.28f, sz * 1.18f, 0.19f, 0.08f, 5)
+            mb.addTaperedSpike(sx * 1.18f, -0.28f, sz * 1.18f, sx * 1.55f, -1.12f, sz * 1.55f, 0.08f, 0.015f, 5)
+        }
+        return mb.build()
+    }
+
+    fun enemyHarpooner(): MeshBuffer {
+        val mb = MeshBuilder()
+        // Lean chain hunter with shoulder winch, hooked arm and long forward harpoon.
+        mb.addLathe(
+            floatArrayOf(0.05f, 0.35f, 0.43f, 0.28f, 0.05f),
+            floatArrayOf(1.78f, 1.48f, 0.86f, 0.18f, -0.84f),
+            8
+        )
+        mb.addBox(0f, 0.48f, 0f, 0.98f, 0.52f, 0.62f)
+        mb.addTaperedSpike(0.36f, 0.55f, -0.05f, 0.55f, 1.05f, -0.18f, 0.22f, 0.04f, 5)
+        mb.addBox(-0.42f, 0.10f, 0.08f, 0.24f, 0.62f, 0.24f)
+        mb.addTaperedSpike(0.20f, 0.30f, -0.22f, 0.08f, 0.12f, -1.12f, 0.12f, 0.035f, 5)
+        mb.addTaperedSpike(0.08f, 0.12f, -1.12f, 0f, 0.06f, -1.75f, 0.10f, 0.005f, 5)
+        for (i in 0 until 7) {
+            val a = i * 0.58f
+            mb.addTaperedSpike(-0.38f + i * 0.12f, 0.78f + sin(a) * 0.08f, 0.30f,
+                -0.32f + i * 0.12f, 0.48f + sin(a + 0.5f) * 0.12f, 0.62f, 0.035f, 0.02f, 4)
+        }
+        return mb.build()
+    }
+
+    fun enemyGatekeeper(): MeshBuffer {
+        val mb = MeshBuilder()
+        // Oversized gate sentinel: monumental torso, sealed face, layered stone pauldrons and crown.
+        mb.addBox(0f, 0.62f, 0f, 2.25f, 2.10f, 1.32f)
+        mb.addBox(0f, 1.55f, -0.04f, 1.35f, 0.78f, 1.02f)
+        mb.addLathe(
+            floatArrayOf(0.08f, 0.58f, 0.72f, 0.48f, 0.10f),
+            floatArrayOf(2.20f, 1.98f, 1.72f, 1.48f, 1.36f),
+            10
+        )
+        mb.addBox(-0.62f, -0.58f, 0f, 0.72f, 1.18f, 0.86f)
+        mb.addBox(0.62f, -0.58f, 0f, 0.72f, 1.18f, 0.86f)
+        for (side in -1..1 step 2) {
+            mb.addBox(side * 1.35f, 0.95f, 0f, 0.82f, 1.25f, 1.30f)
+            mb.addTaperedSpike(side * 1.45f, 1.24f, 0f, side * 2.05f, 2.20f, -0.28f, 0.30f, 0.03f, 5)
+            mb.addTaperedSpike(side * 0.82f, -0.06f, 0.50f, side * 0.90f, -1.20f, 0.90f, 0.23f, 0.02f, 5)
+        }
+        // Crown arch and an open circular gate framed behind the head.
+        for (i in 0 until 24) {
+            val a0 = i * (PI.toFloat() * 2f / 24f)
+            val a1 = (i + 1) * (PI.toFloat() * 2f / 24f)
+            mb.addTaperedSpike(cos(a0) * 2.1f, 2.1f + sin(a0) * 2.1f, -0.35f,
+                cos(a1) * 2.1f, 2.1f + sin(a1) * 2.1f, -0.35f, 0.12f, 0.12f, 4)
+        }
+        for (i in -2..2) {
+            mb.addTaperedSpike(i * 0.28f, 2.35f, 0f, i * 0.48f, 3.25f - kotlin.math.abs(i) * 0.18f, -0.22f, 0.16f, 0.015f, 4)
         }
         return mb.build()
     }
