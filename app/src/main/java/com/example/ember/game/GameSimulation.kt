@@ -417,6 +417,7 @@ class GameSimulation(
         onNarrate(line, urgent)
     }
 
+    @Synchronized
     fun startIntroCutscene(launchRunAfter: Boolean) {
         pendingRunAfterIntro = launchRunAfter
         cutsceneTimer = 0f
@@ -449,6 +450,7 @@ class GameSimulation(
         }
     }
 
+    @Synchronized
     fun startRun(instant: Boolean = false) {
         val pc = settings.selectedClass
         val wep = settings.effectiveWeapon()
@@ -764,6 +766,7 @@ class GameSimulation(
         }
     }
 
+    @Synchronized
     fun step(rawDt: Float) {
         val dt = rawDt.coerceIn(0f, 0.05f)
         menuOrbitTime += dt
@@ -1996,20 +1999,23 @@ class GameSimulation(
                     triggerRipple(hX[i], hZ[i], 2.2f, 0.3f, 0.2f, 1.35f)
                     spawnBurst(hX[i], 0.5f, hZ[i], 18, 2.1f, 0.46f, 0.2f, 8.5f)
                 }
-            } else if (hType[i] == 1) {
-                val dx = px - hX[i]
-                val dz = pz - hZ[i]
-                val distance = hypot(dx, dz)
-                if (distance < hRadius[i] + 0.62f && distance > 0.001f) {
-                    val nx = dx / distance
-                    val nz = dz / distance
-                    px = hX[i] + nx * (hRadius[i] + 0.66f)
-                    pz = hZ[i] + nz * (hRadius[i] + 0.66f)
-                    hurtPlayer(hX[i], hZ[i], heavy = true)
+            } else {
+                if (hType[i] == 1) {
+                    val dx = px - hX[i]
+                    val dz = pz - hZ[i]
+                    val distance = hypot(dx, dz)
+                    if (distance < hRadius[i] + 0.62f && distance > 0.001f) {
+                        val nx = dx / distance
+                        val nz = dz / distance
+                        px = hX[i] + nx * (hRadius[i] + 0.66f)
+                        pz = hZ[i] + nz * (hRadius[i] + 0.66f)
+                        hurtPlayer(hX[i], hZ[i], heavy = true)
+                    }
                 }
+                // hLife is the active lifetime after the warning countdown, not the total lifetime.
+                hLife[i] -= dt
+                if (hLife[i] <= 0f) hActive[i] = false
             }
-            hLife[i] -= dt
-            if (hLife[i] <= 0f) hActive[i] = false
         }
     }
 
