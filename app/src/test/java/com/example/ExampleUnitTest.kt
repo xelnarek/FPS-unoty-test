@@ -107,4 +107,29 @@ class ExampleUnitTest {
             assertTrue("Expected opening enemy distance >= 14f, got $d", d >= 14f)
         }
     }
+    @Test
+    fun introAutomaticallyTransitionsIntoPlayableRun() {
+        val sim = GameSimulation(audio = AudioEngine3D(), onRunFinished = {})
+        sim.startIntroCutscene(launchRunAfter = true)
+        assertEquals(GameMode.CUTSCENE_INTRO, sim.mode)
+
+        // Advance the full nine-second intro using the same fixed frame cadence as the renderer.
+        repeat(560) { sim.step(1f / 60f) }
+        assertEquals("Intro must hand control to the game fly-in", GameMode.FLY_IN, sim.mode)
+
+        // The fly-in is only a camera transition; it must not leave the simulation stuck.
+        repeat(90) { sim.step(1f / 60f) }
+        assertEquals("Gameplay must become active after the camera entry", GameMode.PLAYING, sim.mode)
+    }
+
+    @Test
+    fun skippingIntroStartsThePendingRun() {
+        val sim = GameSimulation(audio = AudioEngine3D(), onRunFinished = {})
+        sim.startIntroCutscene(launchRunAfter = true)
+        sim.skipCutscene()
+        assertEquals(GameMode.FLY_IN, sim.mode)
+        repeat(90) { sim.step(1f / 60f) }
+        assertEquals(GameMode.PLAYING, sim.mode)
+    }
+
 }
