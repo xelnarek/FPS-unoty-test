@@ -1311,7 +1311,7 @@ class GameSimulation(
         eElite[slot] = if (kind == EnemyKind.GATEKEEPER) EliteAffix.VOIDBOUND.ordinal else EliteAffix.BLOOD.ordinal
         eStatus[slot] = 0
         eX[slot] = 0f
-        eY[slot] = if (kind == EnemyKind.GATEKEEPER) 2.5f else 5.4f
+        eY[slot] = if (kind == EnemyKind.GATEKEEPER) 1.3f else 5.4f
         eZ[slot] = -12f
         eVx[slot] = 0f
         eVz[slot] = 0f
@@ -1402,7 +1402,7 @@ class GameSimulation(
             EnemyKind.ARCHON -> 5.4f
             EnemyKind.WRAITH -> 1.9f
             EnemyKind.RIFTWEAVER -> 2.8f
-            EnemyKind.GATEKEEPER -> 2.4f
+            EnemyKind.GATEKEEPER -> 1.3f
         }
         eZ[slot] = sz
         eVx[slot] = 0f
