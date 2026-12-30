@@ -1534,10 +1534,16 @@ class GameSimulation(
                 hLife[i] -= dt
                 if (dist < hRadius[i] + 0.55f) {
                     hurtPlayer(hX[i], hZ[i])
-                    if (hType[i] == 2 && dist > 0.01f) {
-                        px += dx / dist * dt * 4.5f
-                        pz += dz / dist * dt * 4.5f
-                    }
+                }
+                // Spike pillars are solid temporary obstacles, not only damage circles.
+                if (hType[i] == 2 && dist < hRadius[i] * 0.72f) {
+                    val pushX = if (dist > 0.01f) dx / dist else cos(hAngle[i])
+                    val pushZ = if (dist > 0.01f) dz / dist else sin(hAngle[i])
+                    val penetration = hRadius[i] * 0.72f - dist + 0.16f
+                    px += pushX * penetration
+                    pz += pushZ * penetration
+                    vx += pushX * 1.8f
+                    vz += pushZ * 1.8f
                 }
                 if (hLife[i] <= 0f) {
                     hActive[i] = false
@@ -1906,7 +1912,7 @@ class GameSimulation(
         val isFlyer = kindId == EnemyKind.SQUID.id || kindId == EnemyKind.ORACLE.id || kindId == EnemyKind.WRAITH.id || kindId == EnemyKind.RIFTWEAVER.id || isBossTarget
         val squidBonus = if (isFlyer) 1f + bestiaryTier(EnemyKind.SQUID) * 0.05f else 1f
         val bossBonus = if (isBossTarget) 1f + bestiaryTier(targetKind) * 0.07f else 1f
-        val eliteBonus = if (isEliteTarget) eliteDamageMult * (if (hunterInstinct) 1.12f else 1f) else 1f
+        val eliteBonus = if (isEliteTarget) eliteDamageMult else 1f
         val eliteAffix = EliteAffix.entries.getOrElse(eElite[idx]) { EliteAffix.NONE }
         if (!isBossTarget && eliteAffix == EliteAffix.PHASED && randFloat() < 0.09f) {
             val away = atan2(eZ[idx] - pz, eX[idx] - px)
