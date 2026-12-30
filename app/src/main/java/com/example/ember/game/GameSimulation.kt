@@ -163,7 +163,7 @@ class GameSimulation(
     var cutsceneTitle = ""
     var cutsceneSubtitle = ""
     private var bossCutsceneFocusIdx = -1
-    private var pendingRunAfterIntro = false
+    @Volatile private var pendingRunAfterIntro = false
     var camX = 0f
     var camY = 6.5f
     var camZ = 18f
@@ -422,6 +422,7 @@ class GameSimulation(
         narrate("Gdy zgasło ostatnie słońce, Otchłań otworzyła swoje oko.", urgent = true, duration = 3.2f)
     }
 
+    @Synchronized
     fun skipCutscene() {
         when (mode) {
             GameMode.CUTSCENE_INTRO -> {
@@ -433,8 +434,8 @@ class GameSimulation(
                 }
             }
             GameMode.CUTSCENE_BOSS -> {
-                mode = GameMode.PLAYING
                 syncPlayerCamera()
+                mode = GameMode.PLAYING
                 audio.playBossRoar()
             }
             else -> Unit
@@ -605,11 +606,10 @@ class GameSimulation(
         spawnWaveOpening()
 
         if (instant) {
-            mode = GameMode.PLAYING
             flyInTimer = FLY_IN_DURATION
             syncPlayerCamera()
+            mode = GameMode.PLAYING
         } else {
-            mode = GameMode.FLY_IN
             flyInTimer = 0f
             val entryLine = when (settings.arena) {
                 ArenaType.OPEN_ABYSS -> "OTCHŁAŃ ROZSTĘPUJE SIĘ"
@@ -618,6 +618,7 @@ class GameSimulation(
             }
             showSubtitle(entryLine, 2.2f)
             narrate("${pc.displayName} wkracza z bronią: ${wep.title}. Niech rozpocznie się próba.", urgent = true)
+            mode = GameMode.FLY_IN
         }
         audio.setPaused(false)
         audio.playCathedralVoice()
@@ -818,8 +819,8 @@ class GameSimulation(
             updateRipplesAndDecals(dt)
             updateParticlesOnly(dt)
             if (cutsceneTimer >= BOSS_CUTSCENE_DURATION) {
-                mode = GameMode.PLAYING
                 syncPlayerCamera()
+                mode = GameMode.PLAYING
                 showSubtitle("ARCHON ZAĆMIENIA", 2.4f)
             }
             return
