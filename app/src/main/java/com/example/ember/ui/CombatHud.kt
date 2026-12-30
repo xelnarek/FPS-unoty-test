@@ -7,13 +7,14 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -38,13 +39,17 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -56,7 +61,18 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.isPrimaryPressed
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.isTertiaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -87,6 +103,7 @@ private val HudIronBorder = Color(0xFF3E2D24)
 private val HudBrassHighlight = Color(0xFFAA7A3E)
 
 private enum class EngravedGlyph {
+    ALT_FIRE,
     BELL,
     ECLIPSE_ULT,
     DOUBLE_JUMP,
@@ -97,10 +114,40 @@ private enum class EngravedGlyph {
 fun CombatHud(
     snap: HudSnapshot,
     input: GameInput,
+    onToggleAutoFire: () -> Unit,
     onPause: () -> Unit
 ) {
     var stickKnob by remember { mutableStateOf(Offset.Zero) }
+    var desktopActive by remember { mutableStateOf(false) }
     val cdMoveStick = stringResource(R.string.cd_move_stick)
+    val focusRequester = remember { FocusRequester() }
+    // Key hold states: 0=W, 1=S, 2=A, 3=D, 4=Up, 5=Down, 6=Left, 7=Right
+    val held = remember { BooleanArray(8) }
+
+    fun syncKeyboardMove() {
+        val fwd = (if (held[0] || held[4]) 1f else 0f) - (if (held[1] || held[5]) 1f else 0f)
+        val strafe = (if (held[3]) 1f else 0f) - (if (held[2]) 1f else 0f)
+        input.moveY = fwd
+        input.moveX = strafe
+    }
+
+    LaunchedEffect(Unit) {
+        focusRequester.requestFocus()
+        var prevNs = 0L
+        while (true) {
+            withFrameNanos { ns ->
+                if (prevNs != 0L) {
+                    val dtScale = ((ns - prevNs) / 16_666_667f).coerceIn(0.2f, 2.5f)
+                    val yawKey = (if (held[7]) 1f else 0f) - (if (held[6]) 1f else 0f)
+                    if (yawKey != 0f) {
+                        input.pendingYawDelta += yawKey * 13.5f * dtScale
+                    }
+                }
+                prevNs = ns
+            }
+        }
+    }
+
     val dmgFillPaint = remember {
         android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
             textAlign = android.graphics.Paint.Align.CENTER
@@ -122,19 +169,124 @@ fun CombatHud(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        // Full-screen look pad behind controls
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .focusRequester(focusRequester)
+            .focusable()
+            .onPreviewKeyEvent { ev ->
+                val down = ev.type == KeyEventType.KeyDown
+                val up = ev.type == KeyEventType.KeyUp
+                if (!down && !up) return@onPreviewKeyEvent false
+                when (ev.key) {
+                    Key.W -> { held[0] = down; desktopActive = true; syncKeyboardMove(); true }
+                    Key.S -> { held[1] = down; desktopActive = true; syncKeyboardMove(); true }
+                    Key.A -> { held[2] = down; desktopActive = true; syncKeyboardMove(); true }
+                    Key.D -> { held[3] = down; desktopActive = true; syncKeyboardMove(); true }
+                    Key.DirectionUp -> { held[4] = down; desktopActive = true; syncKeyboardMove(); true }
+                    Key.DirectionDown -> { held[5] = down; desktopActive = true; syncKeyboardMove(); true }
+                    Key.DirectionLeft -> { held[6] = down; desktopActive = true; true }
+                    Key.DirectionRight -> { held[7] = down; desktopActive = true; true }
+                    Key.Spacebar -> {
+                        desktopActive = true
+                        if (down) input.jumpPressed = true
+                        true
+                    }
+                    Key.ShiftLeft, Key.ShiftRight -> {
+                        desktopActive = true
+                        if (down) input.dashPressed = true
+                        true
+                    }
+                    Key.Q -> {
+                        desktopActive = true
+                        if (down) input.bellPressed = true
+                        true
+                    }
+                    Key.C, Key.V -> {
+                        desktopActive = true
+                        if (down) input.altFirePressed = true
+                        true
+                    }
+                    Key.E, Key.R -> {
+                        desktopActive = true
+                        if (down) input.ultPressed = true
+                        true
+                    }
+                    Key.F -> {
+                        desktopActive = true
+                        if (down) onToggleAutoFire()
+                        true
+                    }
+                    Key.Escape, Key.P -> {
+                        desktopActive = true
+                        if (down) onPause()
+                        true
+                    }
+                    else -> false
+                }
+            }
+    ) {
+        val uiScale = (min(maxWidth.value, maxHeight.value) / 390f).coerceIn(0.84f, 1.16f)
+
+        // Full-screen look pad behind controls (supports Touch drag AND Windows Mouse look + LMB fire + RMB alt-fire + MMB dash)
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .pointerInput(Unit) {
-                    detectDragGestures(
-                        onDrag = { change, dragAmount ->
-                            change.consume()
-                            input.pendingYawDelta += dragAmount.x
-                            input.pendingPitchDelta += dragAmount.y
+                    var lastMousePos: Offset? = null
+                    var mousePrimaryDown = false
+                    var mouseSecondaryDown = false
+                    var mouseTertiaryDown = false
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val first = event.changes.firstOrNull() ?: continue
+                            if (first.type == PointerType.Mouse) {
+                                desktopActive = true
+                                val pos = first.position
+                                if (event.type == PointerEventType.Exit) {
+                                    lastMousePos = null
+                                } else {
+                                    val prev = lastMousePos
+                                    if (prev != null) {
+                                        val dx = pos.x - prev.x
+                                        val dy = pos.y - prev.y
+                                        if (hypot(dx, dy) < 220f) {
+                                            input.pendingYawDelta += dx * 1.15f
+                                            input.pendingPitchDelta += dy * 1.15f
+                                        }
+                                    }
+                                    lastMousePos = pos
+                                }
+                                val pri = event.buttons.isPrimaryPressed
+                                if (pri != mousePrimaryDown) {
+                                    mousePrimaryDown = pri
+                                    input.firing = pri
+                                }
+                                val sec = event.buttons.isSecondaryPressed
+                                if (sec && !mouseSecondaryDown) {
+                                    input.altFirePressed = true
+                                }
+                                mouseSecondaryDown = sec
+                                val ter = event.buttons.isTertiaryPressed
+                                if (ter && !mouseTertiaryDown) {
+                                    input.dashPressed = true
+                                }
+                                mouseTertiaryDown = ter
+                            } else {
+                                for (ch in event.changes) {
+                                    if (ch.pressed && !ch.isConsumed) {
+                                        val d = ch.positionChange()
+                                        if (d.x != 0f || d.y != 0f) {
+                                            input.pendingYawDelta += d.x
+                                            input.pendingPitchDelta += d.y
+                                            ch.consume()
+                                        }
+                                    }
+                                }
+                            }
                         }
-                    )
+                    }
                 }
         )
 
@@ -384,6 +536,9 @@ fun CombatHud(
                                 if (snap.pylonBoostActive) {
                                     BadgeChip("PYLON +ULT", EmberGold)
                                 }
+                                if (snap.frenzyActive) {
+                                    BadgeChip("FURIA ×1.45", ThreatCrimson)
+                                }
                             }
                         }
 
@@ -406,12 +561,18 @@ fun CombatHud(
                             )
                         }
 
-                        if (snap.activeSynergies.isNotEmpty() || snap.activePacts.isNotEmpty()) {
+                        if (snap.runMutatorBadge.isNotEmpty() || snap.activeSynergies.isNotEmpty() || snap.activePacts.isNotEmpty() || snap.activeArtifacts.isNotEmpty()) {
                             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                if (snap.runMutatorBadge.isNotEmpty()) {
+                                    BadgeChip(snap.runMutatorBadge, BellAmethystBright)
+                                }
+                                if (snap.activeArtifacts.isNotEmpty()) {
+                                    BadgeChip("❖ ${snap.activeArtifacts.size}", ShieldCyan)
+                                }
                                 snap.activeSynergies.take(2).forEach {
                                     BadgeChip("★ $it", EmberGold)
                                 }
-                                snap.activePacts.take(2).forEach {
+                                snap.activePacts.take(1).forEach {
                                     BadgeChip(it, ThreatCrimson)
                                 }
                             }
@@ -420,8 +581,33 @@ fun CombatHud(
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
+                        // 1-tap optional Auto-Fire toggle plaque (min 48.dp touch target)
+                        Surface(
+                            onClick = onToggleAutoFire,
+                            color = if (snap.autoFireEnabled) EmberCopper.copy(alpha = 0.24f) else HudObsidianDark,
+                            shape = RoundedCornerShape(4.dp),
+                            border = BorderStroke(1.dp, if (snap.autoFireEnabled) EmberGold else HudIronBorder),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("hud_autofire_toggle")
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 8.dp)
+                            ) {
+                                Text(
+                                    text = if (snap.autoFireEnabled) "AUTO: WŁ" else "AUTO: WYŁ",
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = if (snap.autoFireEnabled) EmberGold else BoneText.copy(alpha = 0.65f)
+                                )
+                            }
+                        }
+
                         // Dark-backed crisp telemetry pill (never unreadable against sky!)
                         Surface(
                             color = HudObsidianDark,
@@ -516,13 +702,78 @@ fun CombatHud(
                         }
                     }
                 }
+
+                // Mini-Boss HP Bar
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = snap.miniBossActive,
+                    enter = fadeIn(),
+                    exit = fadeOut()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "MINI-BOSS · ${snap.miniBossName}",
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                letterSpacing = 1.8.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = EmberCopper
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(8.dp)
+                                .background(HudObsidianDark, RoundedCornerShape(3.dp))
+                                .border(1.dp, EmberCopper, RoundedCornerShape(3.dp))
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxHeight()
+                                    .fillMaxWidth(snap.miniBossHpRatio.coerceIn(0f, 1f))
+                                    .background(
+                                        Brush.horizontalGradient(listOf(ThreatCrimson, EmberCopper, EmberGold)),
+                                        RoundedCornerShape(2.dp)
+                                    )
+                            )
+                        }
+                    }
+                }
             }
 
-            // Engraved Ritual Subtitles
-            Box(
+            // Engraved Ritual Subtitles, Shrine Prompt & Offline Narrator Chronicle
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                contentAlignment = Alignment.Center
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = snap.shrinePrompt.isNotEmpty(),
+                    enter = fadeIn(),
+                    exit = fadeOut()
+                ) {
+                    Surface(
+                        color = HudObsidianDark,
+                        shape = chamferShape(10f),
+                        border = BorderStroke(1.2.dp, ShieldCyan)
+                    ) {
+                        Text(
+                            text = "❖  ${snap.shrinePrompt}  ❖",
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                letterSpacing = 1.2.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = ShieldCyan,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+
                 androidx.compose.animation.AnimatedVisibility(
                     visible = snap.subtitleAlpha > 0.05f && snap.subtitleText.isNotEmpty(),
                     enter = fadeIn(),
@@ -550,9 +801,36 @@ fun CombatHud(
                         )
                     }
                 }
+
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = snap.narratorAlpha > 0.05f && snap.narratorLine.isNotEmpty(),
+                    enter = fadeIn(),
+                    exit = fadeOut()
+                ) {
+                    Surface(
+                        color = HudObsidianDark.copy(alpha = 0.88f),
+                        shape = RoundedCornerShape(6.dp),
+                        border = BorderStroke(1.dp, BellAmethystBright.copy(alpha = 0.6f))
+                    ) {
+                        Text(
+                            text = "„${snap.narratorLine}”",
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium
+                            ),
+                            color = BoneText.copy(alpha = snap.narratorAlpha.coerceIn(0.55f, 1f)),
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp)
+                        )
+                    }
+                }
             }
 
-            // Bottom Controls: Engraved Compass Thumbstick | Engraved Action Icon Cluster
+            // Bottom Controls: Engraved Compass Thumbstick | Desktop Hint | Engraved Action Icon Cluster
+            val stickDp = (114f * uiScale).dp
+            val fireDp = (80f * uiScale).dp
+            val btnW = (76f * uiScale).dp
+            val btnH = (50f * uiScale).coerceAtLeast(48f).dp
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -563,7 +841,7 @@ fun CombatHud(
                 // Carved Antique Obsidian Compass Thumbstick
                 Box(
                     modifier = Modifier
-                        .size(118.dp)
+                        .size(stickDp)
                         .semantics { contentDescription = cdMoveStick }
                         .testTag("move_thumbstick")
                         .clip(CircleShape)
@@ -585,7 +863,7 @@ fun CombatHud(
                                 },
                                 onDrag = { change, dragAmount ->
                                     change.consume()
-                                    val maxR = 40.dp.toPx()
+                                    val maxR = 40.dp.toPx() * uiScale
                                     val next = stickKnob + dragAmount
                                     val len = hypot(next.x, next.y)
                                     val clamped = if (len > maxR) {
@@ -646,12 +924,40 @@ fun CombatHud(
                     }
                 }
 
+                if (desktopActive) {
+                    Surface(
+                        color = HudObsidianDark,
+                        shape = RoundedCornerShape(4.dp),
+                        border = BorderStroke(1.dp, HudIronBorder)
+                    ) {
+                        Text(
+                            text = "WASD RUCH · MYSZ CEL · LPM OGIEŃ · PPM/C ALT · SHIFT ZRYW · Q DZWON · E ULT · F AUTO",
+                            style = MaterialTheme.typography.labelMedium.copy(fontSize = 9.sp),
+                            color = BoneText.copy(alpha = 0.78f),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+
                 // Right Engraved Combat Action Cluster
                 Column(
                     horizontalAlignment = Alignment.End,
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val topBtnW = (66f * uiScale).dp
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        EngravedActionButton(
+                            label = stringResource(R.string.btn_alt),
+                            glyph = EngravedGlyph.ALT_FIRE,
+                            charge = snap.altFireCharge,
+                            accent = ShieldCyan,
+                            readyTint = EmberCopper,
+                            tag = "alt_fire_button",
+                            cd = stringResource(R.string.cd_alt),
+                            btnW = topBtnW,
+                            btnH = btnH,
+                            onClick = { input.altFirePressed = true }
+                        )
                         EngravedActionButton(
                             label = stringResource(R.string.btn_bell),
                             glyph = EngravedGlyph.BELL,
@@ -660,6 +966,8 @@ fun CombatHud(
                             readyTint = BellAmethystBright,
                             tag = "bell_button",
                             cd = stringResource(R.string.cd_bell),
+                            btnW = topBtnW,
+                            btnH = btnH,
                             onClick = { input.bellPressed = true }
                         )
                         EngravedActionButton(
@@ -670,6 +978,8 @@ fun CombatHud(
                             readyTint = ThreatCrimson,
                             tag = "ult_button",
                             cd = stringResource(R.string.cd_ult),
+                            btnW = topBtnW,
+                            btnH = btnH,
                             onClick = { input.ultPressed = true }
                         )
                     }
@@ -681,12 +991,15 @@ fun CombatHud(
                             EngravedActionButton(
                                 label = "SKOK ×${snap.jumpsRemaining}",
                                 glyph = EngravedGlyph.DOUBLE_JUMP,
-                                charge = (snap.jumpsRemaining / 2f).coerceIn(0f, 1f),
+                                charge = (snap.jumpsRemaining.toFloat() / snap.maxJumps.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f),
                                 accent = BoneText,
                                 readyTint = EmberCopper,
                                 pips = snap.jumpsRemaining,
+                                maxPips = snap.maxJumps,
                                 tag = "jump_button",
                                 cd = stringResource(R.string.cd_jump),
+                                btnW = btnW,
+                                btnH = btnH,
                                 onClick = { input.jumpPressed = true }
                             )
                             EngravedActionButton(
@@ -697,16 +1010,18 @@ fun CombatHud(
                                 readyTint = ShieldCyan,
                                 tag = "dash_button",
                                 cd = stringResource(R.string.cd_dash),
+                                btnW = btnW,
+                                btnH = btnH,
                                 onClick = { input.dashPressed = true }
                             )
                         }
 
-                        // Large Ornate Engraved Blood-Crimson Fire Medallion
+                        // Large Ornate Engraved Blood-Crimson Fire Medallion (also allows drag-to-aim while firing!)
                         val fireCd = stringResource(R.string.cd_fire)
                         val fireRim = if (snap.adrenalineActive) EmberGold else HudBrassHighlight
                         Box(
                             modifier = Modifier
-                                .size(82.dp)
+                                .size(fireDp)
                                 .testTag("fire_button")
                                 .semantics { contentDescription = fireCd }
                                 .clip(CircleShape)
@@ -718,9 +1033,21 @@ fun CombatHud(
                                 .border(2.2.dp, fireRim, CircleShape)
                                 .pointerInput(Unit) {
                                     awaitEachGesture {
-                                        awaitFirstDown(requireUnconsumed = false)
+                                        val down = awaitFirstDown(requireUnconsumed = false)
                                         input.firing = true
-                                        waitForUpOrCancellation()
+                                        var prevPos = down.position
+                                        while (true) {
+                                            val ev = awaitPointerEvent()
+                                            val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                            if (!ch.pressed) break
+                                            val delta = ch.position - prevPos
+                                            prevPos = ch.position
+                                            if (delta.x != 0f || delta.y != 0f) {
+                                                input.pendingYawDelta += delta.x
+                                                input.pendingPitchDelta += delta.y
+                                            }
+                                            ch.consume()
+                                        }
                                         input.firing = false
                                     }
                                 },
@@ -777,6 +1104,9 @@ private fun EngravedActionButton(
     tag: String,
     cd: String,
     pips: Int = -1,
+    maxPips: Int = 2,
+    btnW: androidx.compose.ui.unit.Dp = 78.dp,
+    btnH: androidx.compose.ui.unit.Dp = 50.dp,
     onClick: () -> Unit
 ) {
     val clamped = charge.coerceIn(0f, 1f)
@@ -788,7 +1118,7 @@ private fun EngravedActionButton(
 
     Box(
         modifier = Modifier
-            .size(width = 78.dp, height = 50.dp)
+            .size(width = btnW, height = btnH)
             .clip(shape)
             .background(
                 Brush.verticalGradient(
@@ -859,11 +1189,11 @@ private fun EngravedActionButton(
                 }
                 if (pips >= 0) {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        for (i in 1 downTo 0) {
+                        for (i in (maxPips - 1) downTo 0) {
                             val lit = pips > i
                             Box(
                                 modifier = Modifier
-                                    .size(5.dp)
+                                    .size(if (maxPips > 2) 4.dp else 5.dp)
                                     .background(
                                         if (lit) EmberGold else Color.White.copy(alpha = 0.14f),
                                         CircleShape
@@ -895,6 +1225,20 @@ private fun DrawScope.drawEngravedGlyph(glyph: EngravedGlyph, color: Color, read
     val stroke = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
 
     when (glyph) {
+        EngravedGlyph.ALT_FIRE -> {
+            // Arcane tri-sigil burst for Alt-Fire
+            val diamond = Path().apply {
+                moveTo(cx, h * 0.10f)
+                lineTo(w * 0.86f, cy)
+                lineTo(cx, h * 0.90f)
+                lineTo(w * 0.14f, cy)
+                close()
+            }
+            if (ready) drawPath(diamond, color.copy(alpha = 0.24f))
+            drawPath(diamond, color, style = stroke)
+            drawCircle(color, radius = 2.4.dp.toPx(), center = Offset(cx, cy))
+        }
+
         EngravedGlyph.BELL -> {
             val bell = Path().apply {
                 moveTo(cx, h * 0.14f)

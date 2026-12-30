@@ -60,57 +60,114 @@ enum class FpsCap(val label: String, val fps: Int) {
     MAX("MAX", 0)
 }
 
+enum class WeaponDef(
+    val id: Int,
+    val title: String,
+    val subtitle: String,
+    val fireRate: Float,
+    val damage: Float,
+    val projectileSpeed: Float,
+    val pelletCount: Int,
+    val spread: Float,
+    val altFireName: String,
+    val altFireDesc: String,
+    val altFireCooldown: Float,
+    val colorHex: Long
+) {
+    RELIC_RIFLE(
+        0, "Karabin Relikwii", "Precyzyjny ogień żaru",
+        0.132f, 25f, 46f, 1, 0.011f,
+        "Salwa Żaru", "Potrójna przeszywająca wiązka ognia i odłamków", 4.4f, 0xFFE89B3C
+    ),
+    VOID_LANCE(
+        1, "Lanca Próżni", "Przebijające pociski dużego kalibru",
+        0.23f, 46f, 60f, 1, 0.003f,
+        "Promień Pustki", "Skupiony strzał przebijający cały szereg wrogów (2.2× kryt)", 5.0f, 0xFF2DCAD9
+    ),
+    SAWED_REAPER(
+        2, "Żniwiarz Popiołu", "Dwulufowa strzelba rozpryskowa",
+        0.39f, 17f, 40f, 5, 0.072f,
+        "Grzmot Kartacza", "Potężny wystrzał 10 odłamków odrzucający hordę", 4.8f, 0xFFE83340
+    ),
+    BELL_CANTOR(
+        3, "Kanon Dzwonu", "Rezonator fal dźwiękowych",
+        0.185f, 30f, 43f, 2, 0.024f,
+        "Fala Rezonansu", "Ogłusza i spowalnia wrogów wokół gracza", 5.8f, 0xFF9D4EDD
+    ),
+    SUNBURST_CARBINE(
+        4, "Karabinek Zaćmienia", "Szybkie złote serie gwiezdne",
+        0.092f, 18f, 50f, 1, 0.016f,
+        "Gwiezdne Groty", "5 samonaprowadzających pocisków piętnujących cele", 4.6f, 0xFFFFC86B
+    ),
+    BLOOD_MORTAR(
+        5, "Krwawy Moździerz", "Ciężkie runiczne pociski pokuty",
+        0.27f, 56f, 48f, 1, 0.007f,
+        "Kula Pokuty", "Eksplodująca kula krwi raniąca obszarowo", 5.4f, 0xFFD92638
+    ),
+    BASTION_STAFF(
+        6, "Laska Bastionu", "Podwójne runy bazaltowe",
+        0.165f, 27f, 44f, 2, 0.020f,
+        "Egida Progu", "Czyści wrogie pociski z przodu, odpycha i regeneruje tarczę", 6.2f, 0xFF39D2C0
+    );
+
+    companion object {
+        fun byId(id: Int): WeaponDef = entries.firstOrNull { it.id == id } ?: RELIC_RIFLE
+    }
+}
+
 enum class PlayerClass(
     val displayName: String,
     val ultName: String,
     val tagline: String,
     val passiveTitle: String,
     val passiveDesc: String,
-    val weaponModelId: Int, // 0 relic rifle, 1 twin rail lance, 2 sawed reaper, 3 bell cantor
-    val fireRate: Float,
-    val damage: Float,
-    val projectileSpeed: Float,
-    val pelletCount: Int,
-    val spread: Float,
+    val defaultWeapon: WeaponDef,
     val moveSpeed: Float,
     val maxShield: Float,
     val colorHex: Long
 ) {
     WANDERER(
         "Wędrowiec", "Rozłam Żaru", "Zrównoważony ogień i szybki zryw",
-        "Płomień Szlaku", "Zryw ładuje się szybciej, Żar Serii rośnie +25%", 0,
-        0.132f, 25f, 46f, 1, 0.011f, 8.8f, 2f, 0xFFE89B3C
+        "Płomień Szlaku", "Zryw ładuje się szybciej, Żar Serii rośnie +25%",
+        WeaponDef.RELIC_RIFLE, 8.8f, 2f, 0xFFE89B3C
     ),
     LANCER(
         "Kustosz Lancy", "Przebicie Pustki", "Szybka lanca przebijająca wrogów",
-        "Ostrze Próżni", "Startuje z 2 przebiciami; 2× kryt w naznaczone cele", 1,
-        0.23f, 46f, 60f, 1, 0.003f, 8.4f, 2f, 0xFF2DCAD9
+        "Ostrze Próżni", "Startuje z 2 przebiciami; 2× kryt w naznaczone cele",
+        WeaponDef.VOID_LANCE, 8.4f, 2f, 0xFF2DCAD9
     ),
     REAPER(
         "Żniwiarz Popiołu", "Wir Sierpa", "Rozproszona salwa na krótki dystans",
-        "Żniwo Bliskości", "Co 12 zabójstw z bliska regeneruje +1 tarczę", 2,
-        0.39f, 17f, 40f, 5, 0.072f, 9.2f, 2f, 0xFFE83340
+        "Żniwo Bliskości", "Co 12 zabójstw z bliska regeneruje +1 tarczę",
+        WeaponDef.SAWED_REAPER, 9.2f, 2f, 0xFFE83340
     ),
     CANTOR(
         "Kantor Dzwonu", "Rezonans Katedry", "Fale dźwiękowe spowalniają hordę",
-        "Liturgia Echa", "Dzwon ładuje się +30% szybciej i leczy +1 tarczę", 3,
-        0.185f, 30f, 43f, 2, 0.024f, 8.5f, 3f, 0xFF9D4EDD
+        "Liturgia Echa", "Dzwon ładuje się +30% szybciej i leczy +1 tarczę",
+        WeaponDef.BELL_CANTOR, 8.5f, 3f, 0xFF9D4EDD
     ),
     ORACLE_HUNTER(
         "Łowca Gwiazd", "Piętno Zaćmienia", "Szybkie serie wzmacniające klejnoty",
-        "Rozbłysk Piętna", "Naznaczeni wrogowie wybuchają odłamkami po śmierci", 0,
-        0.092f, 18f, 50f, 1, 0.016f, 8.9f, 2f, 0xFFFFC86B
+        "Rozbłysk Piętna", "Naznaczeni wrogowie wybuchają odłamkami po śmierci",
+        WeaponDef.SUNBURST_CARBINE, 8.9f, 2f, 0xFFFFC86B
     ),
     PENITENT(
         "Pokutnik", "Krwawy Wyrok", "Potężne obrażenia, ryzykowna tarcza",
-        "Krawędź Zagłady", "+45% obrażeń i +15% tempa przy 1 tarczy", 1,
-        0.26f, 56f, 49f, 1, 0.007f, 9.5f, 1f, 0xFFD92638
+        "Krawędź Zagłady", "+45% obrażeń i +15% tempa przy 1 tarczy",
+        WeaponDef.BLOOD_MORTAR, 9.5f, 1f, 0xFFD92638
     ),
     WARDEN(
         "Strażnik Progu", "Bastion Bazaltu", "Wyższa tarcza i kontrola krawędzi",
-        "Mur Otchłani", "Potężna tarcza i szersza fala uderzeniowa Dzwonu", 3,
-        0.165f, 27f, 44f, 2, 0.020f, 8.1f, 4f, 0xFF39D2C0
-    )
+        "Mur Otchłani", "Potężna tarcza i szersza fala uderzeniowa Dzwonu",
+        WeaponDef.BASTION_STAFF, 8.1f, 4f, 0xFF39D2C0
+    );
+
+    val weaponModelId: Int get() = defaultWeapon.id
+    val fireRate: Float get() = defaultWeapon.fireRate
+    val damage: Float get() = defaultWeapon.damage
+    val projectileSpeed: Float get() = defaultWeapon.projectileSpeed
+    val pelletCount: Int get() = defaultWeapon.pelletCount
+    val spread: Float get() = defaultWeapon.spread
 }
 
 enum class EnemyKind(
@@ -120,45 +177,102 @@ enum class EnemyKind(
     val baseHp: Float,
     val radius: Float,
     val speed: Float,
+    val isMiniBoss: Boolean,
     val isBoss: Boolean,
     val threatDesc: String,
     val counterDesc: String
 ) {
     SQUID(
         0, "Squid", "Zwiastun Pustki",
-        55f, 0.92f, 4.3f, false,
+        55f, 0.92f, 4.3f, false, false,
         "Lewitująca głowonoga sylwetka z mackami. Wystrzeliwuje zsynchronizowane szkarłatne pociski po krótkim rozbłysku.",
         "Przerywaj ładowanie trafieniami lub odbij pociski Dzwonem jako kontrę."
     ),
     SPIDER(
         1, "Spider", "Tkacz Bazaltu",
-        85f, 1.08f, 6.4f, false,
+        85f, 1.08f, 6.4f, false, false,
         "Agresywny łowca pędzący po mokrym bazalcie. Przyczaja się i wykonuje błyskawiczną szarżę.",
         "Wykonaj Idealny Zryw tuż przed szarżą, aby spowolnić czas i zyskać +25% ULT."
     ),
     ORACLE(
         2, "Oracle", "Oko Otchłani",
-        145f, 1.25f, 2.7f, false,
+        145f, 1.25f, 2.7f, false, false,
         "Lewitujący obelisk z okiem. Rzuca wirujący pierścień ognia i kontroluje przestrzeń.",
         "Zniszcz Lancą lub ULT. Jego rdzeń pęka żarem wraz ze spadkiem zdrowia."
     ),
     CULTIST(
         3, "Kultysta", "Kapłan Progu",
-        98f, 0.96f, 3.8f, false,
+        98f, 0.96f, 3.8f, false, false,
         "Zakapturzony heretyk niosący kadzidło pustki. Posyła potrójną salwę ametystowych sigili.",
         "Szybko wyeliminuj zanim ustawi kąt ognia lub odbij jego salwę Dzwonem."
     ),
+    WRAITH(
+        4, "Cień Otchłani", "Skrytobójca Pustki",
+        74f, 0.88f, 5.6f, false, false,
+        "Widmowa zjawa z podwójnymi kosami. Przenika przestrzeń i pojawia się z boku gracza przed cięciem.",
+        "Śledź kompas-radar wokół celownika i wykonaj Zryw w bok, gdy pojawi się znak „!”."
+    ),
+    JUGGERNAUT(
+        5, "Kolos Bazaltu", "Opancerzony Tytan",
+        245f, 1.48f, 2.35f, false, false,
+        "Masywny strażnik z obsydianu i żaru. Uderza w ziemię, wywołując falę uderzeniową na bazalcie.",
+        "Trzymaj dystans i celuj w żarzący rdzeń głowy (trafienia krytyczne) lub ogłusz Dzwonem."
+    ),
+    LEECH(
+        6, "Pijawka Krwi", "Krwiożerczy Rój",
+        42f, 0.72f, 7.2f, false, false,
+        "Błyskawiczny pasożyt sunący tuż nad płytami. Atakuje całymi stadami i wysysa tarczę z bliska.",
+        "Rozbij rój Żniwiarzem lub Alt-Ogniem zanim otoczy cię na krawędzi."
+    ),
+    SERAPH(
+        7, "Upadły Serafin", "Skrzydlaty Sędzia",
+        125f, 1.12f, 3.5f, false, false,
+        "Złocisty anioł o pękniętej aureoli. Unosi się wysoko i wystrzeliwuje zbieżne bliźniacze promienie.",
+        "Celuj w świetlistą koronę i zrywaj w bok w momencie rozbłysku skrzydeł."
+    ),
+    SENTINEL(
+        8, "Wieża Żaru", "Strażnik Obelisku",
+        180f, 1.18f, 1.45f, false, false,
+        "Ciężka pływająca wieżyczka z brązu i obsydianu. Miota rotacyjne krzyżowe salwy ognia.",
+        "Idealny cel dla Lancy Próżni i Alt-Ognia – nie ma dużego tempa ucieczki."
+    ),
+    HERALD(
+        9, "Herold Popiołu", "Mini-Boss · Zwiastun Żaru",
+        480f, 1.65f, 4.1f, true, false,
+        "Skrzydlaty czempion o ognistej koronie. Doskakuje nad gracza i zasypuje arenę meteorytowym pierścieniem.",
+        "Skocz nad falą uderzeniową lub wykonaj Miażdżący Zryw; pokonanie daje Artefakt."
+    ),
+    MATRIARCH(
+        10, "Matka Pająków", "Mini-Boss · Pani Gniazda",
+        560f, 1.78f, 3.6f, true, false,
+        "Masywna pajęcza królowa o szkarłatnym odwłoku. Przywołuje Pijawki i pluje wachlarzem jadowitych kul.",
+        "Priorytetowo niszcz ją Alt-Ogniem i Dzwonem zanim zapełni arenę rojem."
+    ),
+    INQUISITOR(
+        11, "Arcyinkwizytor", "Mini-Boss · Sędzia Katedry",
+        520f, 1.56f, 3.9f, true, false,
+        "Wysoki kardynał pustki z rogatym pastorałem. Teleportuje się po arenie i posyła ametystową gwiazdę.",
+        "Odbij jego gwiazdę Dzwonem – każde parowanie zadaje mu ogromne obrażenia krytyczne."
+    ),
     ARCHON(
-        4, "Archon", "Archon Zaćmienia",
-        980f, 2.25f, 2.6f, true,
+        12, "Archon", "Archon Zaćmienia",
+        980f, 2.25f, 2.6f, false, true,
         "Tytaniczna istota z płonącym okiem i wirującymi pierścieniami. W II fazie przywołuje burzę pocisków i sługi.",
-        "Korzystaj z Pylonów, Idealnego Zrywu i parowania Dzwonem. Pokonanie daje +1 maks. tarczę i fontannę klejnotów."
+        "Korzystaj z Pylonów, Idealnego Zrywu i parowania Dzwonem. Pokonanie daje +1 maks. tarczę i Artefakt."
     );
 
+    val categoryLabel: String
+        get() = when {
+            isBoss -> "BOSS"
+            isMiniBoss -> "MINI-BOSS"
+            else -> "ZWYKŁY"
+        }
+
     val bestiaryThresholds: IntArray
-        get() = when (this) {
-            ARCHON -> intArrayOf(1, 3, 7)
-            CULTIST -> intArrayOf(10, 30, 70)
+        get() = when {
+            isBoss -> intArrayOf(1, 3, 7)
+            isMiniBoss -> intArrayOf(2, 5, 12)
+            this == CULTIST || this == JUGGERNAUT || this == SENTINEL || this == SERAPH -> intArrayOf(10, 30, 70)
             else -> intArrayOf(15, 45, 100)
         }
 
@@ -191,9 +305,56 @@ enum class EnemyKind(
             SPIDER -> "${prefix}+${String.format(java.util.Locale.US, "%.2f", eff * 0.35f)} j. okna Idealnego Zrywu, +${eff * 4}% ULT"
             ORACLE -> "${prefix}+${eff * 5}% obr. krytycznych"
             CULTIST -> "${prefix}−${String.format(java.util.Locale.US, "%.1f", eff * 0.6f)} s Dzwonu, +${eff * 6}% Odłamków"
+            WRAITH -> "${prefix}+${eff * 5}% szybkości ruchu i krótszy Zryw"
+            JUGGERNAUT -> "${prefix}+${eff * 6}% obr. przeciw elitom i opancerzonym"
+            LEECH -> "${prefix}+${eff * 4}% szybkostrzelności przeciw rojom"
+            SERAPH -> "${prefix}−${eff * 7}% odnowienia Alt-Ognia"
+            SENTINEL -> "${prefix}+${eff * 1.5f} j. zasięgu magnesu klejnotów"
+            HERALD -> "${prefix}+${eff * 8}% obrażeń przeciw Mini-Bossom"
+            MATRIARCH -> "${prefix}+${eff * 6}% obrażeń od strefy Dzwonu i Zrywu"
+            INQUISITOR -> "${prefix}+${eff * 8}% obrażeń odbitych parowaniem"
             ARCHON -> "${prefix}+${eff * 7}% obr. w bossów, +${eff * 12} Odłamków za Archona"
         }
     }
+}
+
+enum class Artifact(
+    val title: String,
+    val desc: String,
+    val accentHex: Long
+) {
+    BASALT_HEART("Serce Bazaltu", "+1 maks. tarcza i wybuch kolców przy ciosie", 0xFF2DCAD9),
+    CROWN_OF_ASH("Korona Żaru", "Płonąca aura pali pobliskich wrogów co sekundę", 0xFFE89B3C),
+    VOID_PENDULUM("Wahadło Pustki", "−18% czasu odnowienia Alt-Ognia, Dzwonu i Zrywu", 0xFFC77DFF),
+    VAMPIRE_FANG("Kieł Wampira", "Co 15 zabójstw regeneruje +1 tarczę", 0xFFE83340),
+    STORM_EYE("Oko Burzy", "Trafienia krytyczne wywołują łańcuchową błyskawicę", 0xFF39D2C0),
+    BLOOD_CHALICE("Krwawy Kielich", "+38% obrażeń gdy posiadasz ≤ 1 tarczę", 0xFFD92638),
+    SHADOW_FEATHER("Pióro Cienia", "+1 dodatkowy skok w powietrzu (potrójny skok)", 0xFF9D4EDD),
+    GLASS_LANCE("Szklana Lanca", "+32% obrażeń i +1 przebicie", 0xFFFFCF75),
+    ECLIPSE_CLOCK("Zegar Zaćmienia", "Idealny Zryw dłużej spowalnia czas i rani wrogów", 0xFFE89B3C),
+    MARTYR_SEAL("Pieczęć Męczennika", "Pęknięcie tarczy wywołuje falę ogłuszającą wrogów", 0xFFE83340),
+    ALCHEMIST_ORB("Sfera Alchemika", "+40% XP z klejnotów i +5 j. magnesu", 0xFF2DCAD9),
+    EXECUTIONER_MARK("Piętno Kata", "+25% obrażeń przeciw elitom, mini-bossom i bossom", 0xFFFFB703)
+}
+
+enum class ArenaMutator(
+    val title: String,
+    val shortBadge: String,
+    val desc: String
+) {
+    NONE("Cisza przed Burzą", "", "Standardowe prawa Otchłani"),
+    BLOOD_FRENZY("Krwawy Przypływ", "KRWAWA FALA", "+25% tempa wrogów i +25% twoich obrażeń"),
+    LOW_GRAVITY("Niska Grawitacja", "NISKA GRAW.", "Wyższe skoki i dłuższy czas w powietrzu"),
+    STORM_SURGE("Burza Wyładowań", "BURZA ISKIER", "Krytyki częściej przeskakują między wrogami"),
+    ELITE_SWARM("Rój Elit", "RÓJ ELIT", "Więcej elit oraz obfitsze dropy klejnotów"),
+    ECLIPSE_HASTE("Pośpiech Zaćmienia", "POŚPIECH", "−25% czasu odnowienia Alt-Ognia i Zrywu")
+}
+
+enum class UpgradeRarity(val label: String, val accentHex: Long) {
+    COMMON("ZWYKŁY", 0xFFD9CDBA),
+    RARE("RZADKI", 0xFF2DCAD9),
+    EPIC("EPICKI", 0xFFC77DFF),
+    CURSED("PRZEKLĘTY", 0xFFE83340)
 }
 
 enum class EliteAffix(val label: String, val colorHex: Long) {
@@ -213,7 +374,8 @@ enum class StatusFlags(val bit: Int) {
 enum class ChoiceKind {
     EVOLUTION,
     PACT,
-    SYNERGY
+    SYNERGY,
+    ARTIFACT
 }
 
 enum class MetaUpgrade(
@@ -238,7 +400,8 @@ data class UpgradeOption(
     val branch: String,
     val title: String,
     val description: String,
-    val accentHex: Long
+    val accentHex: Long,
+    val rarity: UpgradeRarity = UpgradeRarity.COMMON
 )
 
 data class GameSettings(
@@ -252,13 +415,24 @@ data class GameSettings(
     val aimAssist: Boolean = true,
     val threatArc: Boolean = true,
     val sensitivity: Float = 1.0f,
+    val baseFovDeg: Float = 104f,
+    val autoFire: Boolean = true,
     val gyroEnabled: Boolean = false,
     val gyroSensitivity: Float = 1.0f,
     val cathedralVoices: Boolean = true,
+    val narratorEnabled: Boolean = true,
     val sfxVolume: Float = 0.85f,
     val droneVolume: Float = 0.55f,
-    val selectedClass: PlayerClass = PlayerClass.WANDERER
-)
+    val selectedClass: PlayerClass = PlayerClass.WANDERER,
+    val selectedWeaponId: Int = -1
+) {
+    fun effectiveWeapon(): WeaponDef =
+        if (selectedWeaponId in 0 until WeaponDef.entries.size) {
+            WeaponDef.byId(selectedWeaponId)
+        } else {
+            selectedClass.defaultWeapon
+        }
+}
 
 data class UserProfile(
     val bestTimeSec: Float = 0f,
@@ -326,7 +500,9 @@ data class RunResult(
     val parries: Int = 0,
     val maxTempo: Float = 1f,
     val killsByKind: Map<String, Int> = emptyMap(),
-    val newBestiaryTiers: List<String> = emptyList()
+    val newBestiaryTiers: List<String> = emptyList(),
+    val artifactsCollected: List<String> = emptyList(),
+    val weaponUsed: String = ""
 )
 
 data class HudSnapshot(
@@ -342,11 +518,15 @@ data class HudSnapshot(
     val adrenalineActive: Boolean = false,
     val pylonBoostActive: Boolean = false,
     val jumpsRemaining: Int = 2,
+    val maxJumps: Int = 2,
     val shield: Float = 2f,
     val maxShield: Float = 2f,
     val ultCharge: Float = 0f,
     val bellCharge: Float = 1f,
     val dashCharge: Float = 1f,
+    val altFireCharge: Float = 1f,
+    val altFireName: String = "ALT",
+    val activeWeaponName: String = "",
     val kills: Int = 0,
     val elitesKilled: Int = 0,
     val bossesKilled: Int = 0,
@@ -362,8 +542,16 @@ data class HudSnapshot(
     val bossName: String = "",
     val bossHpRatio: Float = 0f,
     val bossPhase: Int = 1,
+    val miniBossActive: Boolean = false,
+    val miniBossName: String = "",
+    val miniBossHpRatio: Float = 0f,
     val subtitleText: String = "",
     val subtitleAlpha: Float = 0f,
+    val narratorLine: String = "",
+    val narratorAlpha: Float = 0f,
+    val runMutatorBadge: String = "",
+    val shrinePrompt: String = "",
+    val rerollsRemaining: Int = 2,
     val cutsceneProgress: Float = 0f,
     val cutsceneAct: Int = 0,
     val cutsceneTitle: String = "",
@@ -373,9 +561,12 @@ data class HudSnapshot(
     val activeEvolutions: List<String> = emptyList(),
     val activePacts: List<String> = emptyList(),
     val activeSynergies: List<String> = emptyList(),
+    val activeArtifacts: List<String> = emptyList(),
     val codexKind: EnemyKind = EnemyKind.SQUID,
     val fpsEstimate: Int = 60,
     val hdrActive: Boolean = false,
+    val autoFireEnabled: Boolean = true,
+    val frenzyActive: Boolean = false,
     val damageNumbers: List<DamageNumberHud> = emptyList(),
     val enemyMarkers: List<EnemyMarkerHud> = emptyList(),
     val radarBlips: List<RadarBlipHud> = emptyList()

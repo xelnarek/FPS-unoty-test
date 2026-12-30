@@ -161,32 +161,114 @@ fun Codex3DOverlay(
             }
 
             // Bottom gothic sheet keeping upper area fully clear for rotating 3D enemy pedestal
+            var filterIdx by remember { mutableIntStateOf(0) }
+            val filteredEntries = remember(filterIdx) {
+                when (filterIdx) {
+                    1 -> EnemyKind.entries.filter { !it.isMiniBoss && !it.isBoss }
+                    2 -> EnemyKind.entries.filter { it.isMiniBoss }
+                    3 -> EnemyKind.entries.filter { it.isBoss }
+                    else -> EnemyKind.entries.toList()
+                }
+            }
+            val topAccent = when {
+                selectedKind.isBoss -> ThreatCrimson
+                selectedKind.isMiniBoss -> EmberGold
+                else -> BellAmethystBright
+            }
+            val bottomAccent = when {
+                selectedKind.isBoss -> EmberGold
+                selectedKind.isMiniBoss -> ThreatCrimson
+                else -> EmberCopper
+            }
+
             GothicPanel(
-                topAccent = if (selectedKind.isBoss) ThreatCrimson else BellAmethystBright,
-                bottomAccent = if (selectedKind.isBoss) EmberGold else EmberCopper,
+                topAccent = topAccent,
+                bottomAccent = bottomAccent,
                 contentPadding = 14.dp,
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = 540.dp)
                     .align(Alignment.CenterHorizontally)
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // Category filter chips over all 13 bestiary entries
+                    val filterLabels = listOf(
+                        "WSZYSCY (${EnemyKind.entries.size})",
+                        "ZWYKLI (9)",
+                        "MINI-BOSSY (3)",
+                        "BOSS (1)"
+                    )
                     LazyRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        items(EnemyKind.entries) { k ->
+                        items(filterLabels.size) { idx ->
+                            val active = filterIdx == idx
+                            Surface(
+                                onClick = {
+                                    filterIdx = idx
+                                    val first = when (idx) {
+                                        1 -> EnemyKind.entries.first { !it.isMiniBoss && !it.isBoss }
+                                        2 -> EnemyKind.entries.first { it.isMiniBoss }
+                                        3 -> EnemyKind.entries.first { it.isBoss }
+                                        else -> selectedKind
+                                    }
+                                    if (!when (idx) {
+                                            1 -> !selectedKind.isMiniBoss && !selectedKind.isBoss
+                                            2 -> selectedKind.isMiniBoss
+                                            3 -> selectedKind.isBoss
+                                            else -> true
+                                        }
+                                    ) {
+                                        onSelectKind(first)
+                                    }
+                                },
+                                color = if (active) EmberGold.copy(alpha = 0.22f) else ObsidianSurface,
+                                shape = RoundedCornerShape(6.dp),
+                                border = BorderStroke(1.dp, if (active) EmberGold else AshBorder),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("codex_filter_$idx")
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.padding(horizontal = 10.dp)
+                                ) {
+                                    Text(
+                                        text = filterLabels[idx],
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontSize = 10.sp,
+                                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
+                                        ),
+                                        color = if (active) EmberGold else AshText
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    LazyRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        items(filteredEntries) { k ->
                             val sel = k == selectedKind
                             val borderCol = when {
                                 sel && k.isBoss -> ThreatCrimson
+                                sel && k.isMiniBoss -> EmberGold
                                 sel -> EmberGold
                                 k.isBoss -> ThreatCrimson.copy(alpha = 0.55f)
+                                k.isMiniBoss -> EmberCopper.copy(alpha = 0.60f)
                                 else -> AshBorder
                             }
                             Surface(
                                 onClick = { onSelectKind(k) },
                                 color = if (sel) {
-                                    if (k.isBoss) ThreatCrimson.copy(alpha = 0.28f) else BellAmethyst.copy(alpha = 0.28f)
+                                    when {
+                                        k.isBoss -> ThreatCrimson.copy(alpha = 0.28f)
+                                        k.isMiniBoss -> EmberCopper.copy(alpha = 0.28f)
+                                        else -> BellAmethyst.copy(alpha = 0.28f)
+                                    }
                                 } else {
                                     ObsidianSurface
                                 },
@@ -200,29 +282,39 @@ fun Codex3DOverlay(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier.padding(horizontal = 12.dp)
                                 ) {
+                                    val prefix = when {
+                                        k.isBoss -> "★ "
+                                        k.isMiniBoss -> "◈ "
+                                        else -> ""
+                                    }
                                     Text(
-                                        text = if (k.isBoss) "★ ${k.title.uppercase()}" else k.title.uppercase(),
+                                        text = "$prefix${k.title.uppercase()}",
                                         style = MaterialTheme.typography.labelMedium.copy(
                                             fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium
                                         ),
-                                        color = if (sel) EmberGold else if (k.isBoss) ThreatCrimson else BoneText
+                                        color = when {
+                                            sel -> EmberGold
+                                            k.isBoss -> ThreatCrimson
+                                            k.isMiniBoss -> EmberCopper
+                                            else -> BoneText
+                                        }
                                     )
                                 }
                             }
                         }
                     }
 
-                    GothicDivider(color = if (selectedKind.isBoss) ThreatCrimson else BellAmethystBright)
+                    GothicDivider(color = topAccent)
 
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        if (selectedKind.isBoss) {
+                        if (selectedKind.isBoss || selectedKind.isMiniBoss) {
                             EmberArtImage(
-                                resId = EmberArt.bossLeviathan,
-                                contentDescription = "Archon Zaćmienia",
+                                resId = if (selectedKind.isBoss) EmberArt.bossLeviathan else EmberArt.introEclipse,
+                                contentDescription = selectedKind.subtitle,
                                 modifier = Modifier
                                     .size(56.dp)
                                     .clip(RoundedCornerShape(6.dp))
@@ -237,14 +329,16 @@ fun Codex3DOverlay(
                                 Text(
                                     text = selectedKind.subtitle,
                                     style = MaterialTheme.typography.titleLarge,
-                                    color = if (selectedKind.isBoss) EmberGold else BoneText,
+                                    color = if (selectedKind.isBoss || selectedKind.isMiniBoss) EmberGold else BoneText,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f)
                                 )
                                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    if (selectedKind.isBoss) {
-                                        BadgeChip("BOSS", ThreatCrimson)
+                                    when {
+                                        selectedKind.isBoss -> BadgeChip("BOSS", ThreatCrimson)
+                                        selectedKind.isMiniBoss -> BadgeChip("MINI-BOSS", EmberCopper)
+                                        else -> BadgeChip(selectedKind.categoryLabel, BellAmethystBright)
                                     }
                                     BadgeChip("HP ${selectedKind.baseHp.toInt()} · R ${selectedKind.radius}", ThreatCrimson)
                                 }
@@ -588,8 +682,23 @@ fun OptionsOverlay(
                         IconToggleRow(Icons.Outlined.CenterFocusStrong, stringResource(R.string.opt_aim_assist), settings.aimAssist, "toggle_aim_assist") {
                             onUpdateSettings(settings.copy(aimAssist = it))
                         }
+                        IconToggleRow(Icons.Outlined.TrackChanges, "Auto-ogień (celownik automatyczny)", settings.autoFire, "toggle_autofire") {
+                            onUpdateSettings(settings.copy(autoFire = it))
+                        }
                         IconToggleRow(Icons.Outlined.TrackChanges, stringResource(R.string.opt_threat_arc), settings.threatArc, "toggle_threat_arc") {
                             onUpdateSettings(settings.copy(threatArc = it))
+                        }
+                        GothicPanel(topAccent = EmberGold, bottomAccent = EmberCopper, contentPadding = 14.dp) {
+                            Column {
+                                SectionLabel("KĄT WIDZENIA (FOV): ${settings.baseFovDeg.toInt()}°")
+                                Slider(
+                                    value = settings.baseFovDeg,
+                                    onValueChange = { onUpdateSettings(settings.copy(baseFovDeg = it)) },
+                                    valueRange = 88f..120f,
+                                    modifier = Modifier.testTag("slider_fov"),
+                                    colors = SliderDefaults.colors(thumbColor = EmberGold, activeTrackColor = EmberCopper)
+                                )
+                            }
                         }
                         GothicPanel(topAccent = EmberCopper, bottomAccent = BellAmethyst, contentPadding = 14.dp) {
                             Column {
@@ -636,6 +745,14 @@ fun OptionsOverlay(
                             "toggle_voices"
                         ) {
                             onUpdateSettings(settings.copy(cathedralVoices = it))
+                        }
+                        IconToggleRow(
+                            Icons.Outlined.RecordVoiceOver,
+                            "Narrator (polski głos TTS offline)",
+                            settings.narratorEnabled,
+                            "toggle_narrator"
+                        ) {
+                            onUpdateSettings(settings.copy(narratorEnabled = it))
                         }
                         GothicPanel(topAccent = EmberGold, bottomAccent = EmberCopper, contentPadding = 14.dp) {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

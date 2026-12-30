@@ -57,11 +57,29 @@ import com.example.ui.theme.ObsidianGlass
 import com.example.ui.theme.ThreatCrimson
 import kotlin.math.sin
 
+import com.example.ember.model.PlayerClass
+
 object EmberArt {
     val introEclipse: Int = R.drawable.img_intro_eclipse_1798644534917
     val arenaCathedral: Int = R.drawable.img_arena_cathedral_1798644535282
     val bossLeviathan: Int = R.drawable.img_boss_leviathan_1798644536231
     val menuAltar: Int = R.drawable.img_menu_altar_1798644534977
+
+    val classWanderer: Int = R.drawable.img_class_wanderer_1798660729275
+    val classLancer: Int = R.drawable.img_class_lancer_1798660729352
+    val classReaper: Int = R.drawable.img_class_reaper_1798660729667
+    val classCantor: Int = R.drawable.img_class_cantor_1798660729629
+    val classPenitent: Int = R.drawable.img_class_penitent_1798660729723
+
+    fun classPortrait(pc: PlayerClass): Int = when (pc) {
+        PlayerClass.WANDERER -> classWanderer
+        PlayerClass.LANCER -> classLancer
+        PlayerClass.REAPER -> classReaper
+        PlayerClass.CANTOR -> classCantor
+        PlayerClass.ORACLE_HUNTER -> introEclipse
+        PlayerClass.PENITENT -> classPenitent
+        PlayerClass.WARDEN -> arenaCathedral
+    }
 }
 
 @Composable

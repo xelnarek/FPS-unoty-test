@@ -85,51 +85,57 @@ object ProceduralTextures {
 
                 val n1 = tileableFbm(u, v, 6f, 3)
                 val crackDist = tileableVoronoiEdge(u, v, 5f)
-                val crackMask = (1f - (crackDist / 0.14f).coerceIn(0f, 1f))
-                val fine = tileableFbm(u, v, 16f, 2)
+                val crackMask = (1f - (crackDist / 0.13f).coerceIn(0f, 1f))
+                val fine = tileableFbm(u, v, 18f, 3)
+                // Carved gothic basalt flagstones with bevel seams
+                val tileU = (u * 3f) % 1f
+                val tileV = (v * 3f) % 1f
+                val tileEdge = min(min(tileU, 1f - tileU), min(tileV, 1f - tileV))
+                val mortar = if (tileEdge < 0.032f) 1f - tileEdge / 0.032f else 0f
 
-                val h = (0.58f + n1 * 0.24f + fine * 0.08f - crackMask * 0.62f).coerceIn(0f, 1f)
+                val h = (0.60f + n1 * 0.24f + fine * 0.09f - crackMask * 0.58f - mortar * 0.34f).coerceIn(0f, 1f)
                 basaltHeight[idx] = h
 
-                // Deep dark volcanic obsidian basalt (with warm ash-mineral flecks)
-                val slabTint = 0.048f + n1 * 0.056f - crackMask * 0.036f
-                val mineral = ((fine - 0.56f).coerceAtLeast(0f)) * 0.065f
+                // Deep volcanic obsidian basalt with iron-ember mineral flecks & dark seams
+                val slabTint = 0.044f + n1 * 0.062f - crackMask * 0.032f - mortar * 0.022f
+                val mineral = ((fine - 0.54f).coerceAtLeast(0f)) * 0.085f
                 val o = idx * 4
-                basaltAlbedoBytes[o] = ((slabTint * 1.06f + mineral * 1.05f) * 255f).toInt().coerceIn(5, 255).toByte()
-                basaltAlbedoBytes[o + 1] = ((slabTint * 0.98f + mineral * 0.72f) * 255f).toInt().coerceIn(5, 255).toByte()
-                basaltAlbedoBytes[o + 2] = ((slabTint * 1.04f + mineral * 0.58f) * 255f).toInt().coerceIn(7, 255).toByte()
+                basaltAlbedoBytes[o] = ((slabTint * 1.08f + mineral * 1.20f) * 255f).toInt().coerceIn(4, 255).toByte()
+                basaltAlbedoBytes[o + 1] = ((slabTint * 0.96f + mineral * 0.78f) * 255f).toInt().coerceIn(4, 255).toByte()
+                basaltAlbedoBytes[o + 2] = ((slabTint * 1.06f + mineral * 0.56f) * 255f).toInt().coerceIn(6, 255).toByte()
                 basaltAlbedoBytes[o + 3] = 255.toByte()
 
                 val puddle = tileableFbm(u + 0.31f, v + 0.17f, 3f, 2)
-                val rough = if (puddle > 0.50f && crackMask < 0.25f) {
-                    (0.09f + (1f - puddle) * 0.18f)
+                val rough = if (puddle > 0.49f && crackMask < 0.28f && mortar < 0.2f) {
+                    (0.06f + (1f - puddle) * 0.15f)
                 } else {
-                    (0.42f + fine * 0.30f + crackMask * 0.20f)
-                }.coerceIn(0.08f, 0.95f)
+                    (0.40f + fine * 0.32f + crackMask * 0.18f + mortar * 0.15f)
+                }.coerceIn(0.06f, 0.95f)
                 basaltRoughBytes[o] = (rough * 255f).toInt().toByte()
-                basaltRoughBytes[o + 1] = (if (crackMask > 0.58f) 255 else 0).toByte()
-                basaltRoughBytes[o + 2] = ((1f - crackMask) * 255f).toInt().toByte()
+                basaltRoughBytes[o + 1] = (if (crackMask > 0.56f || (mortar > 0.72f && n1 > 0.58f)) 255 else 0).toByte()
+                basaltRoughBytes[o + 2] = ((1f - crackMask * 0.85f - mortar * 0.4f).coerceIn(0f, 1f) * 255f).toInt().toByte()
                 basaltRoughBytes[o + 3] = 255.toByte()
 
                 val plateU = (u * 4f) % 1f
                 val plateV = (v * 4f) % 1f
                 val edgeDist = min(min(plateU, 1f - plateU), min(plateV, 1f - plateV))
-                val seam = if (edgeDist < 0.04f) 1f - edgeDist / 0.04f else 0f
-                val rx = min(absDist(plateU, 0.12f), absDist(plateU, 0.88f))
-                val ry = min(absDist(plateV, 0.12f), absDist(plateV, 0.88f))
-                val rivet = if (sqrt(rx * rx + ry * ry) < 0.045f) 0.22f else 0f
-                val wear = tileableFbm(u + 0.11f, v + 0.57f, 10f, 2)
-                val tarnish = ((wear - 0.52f).coerceAtLeast(0f) * 2.1f + seam * 0.65f).coerceIn(0f, 1f)
+                val seam = if (edgeDist < 0.045f) 1f - edgeDist / 0.045f else 0f
+                val goldTrim = if (edgeDist in 0.045f..0.088f) 1f else 0f
+                val rx = min(absDist(plateU, 0.13f), absDist(plateU, 0.87f))
+                val ry = min(absDist(plateV, 0.13f), absDist(plateV, 0.87f))
+                val rivet = if (sqrt(rx * rx + ry * ry) < 0.048f) 0.26f else 0f
+                val wear = tileableFbm(u + 0.11f, v + 0.57f, 12f, 3)
+                val tarnish = ((wear - 0.50f).coerceAtLeast(0f) * 2.1f + seam * 0.68f).coerceIn(0f, 1f)
 
-                bronzeHeight[idx] = (0.6f + wear * 0.18f + rivet - seam * 0.45f).coerceIn(0f, 1f)
-                // Blackened iron + aged antique bronze edges
-                val br = (0.28f * (1f - tarnish) + 0.08f * tarnish + rivet * 0.22f + wear * 0.09f).coerceIn(0f, 1f)
-                val bg = (0.19f * (1f - tarnish) + 0.06f * tarnish + rivet * 0.16f + wear * 0.06f).coerceIn(0f, 1f)
-                val bb = (0.11f * (1f - tarnish) + 0.06f * tarnish + rivet * 0.09f + wear * 0.03f).coerceIn(0f, 1f)
+                bronzeHeight[idx] = (0.58f + wear * 0.20f + rivet + goldTrim * 0.08f - seam * 0.48f).coerceIn(0f, 1f)
+                // Blackened forged steel + inlaid antique brass/gold trim
+                val br = (0.24f * (1f - tarnish) + 0.07f * tarnish + rivet * 0.28f + goldTrim * 0.22f + wear * 0.09f).coerceIn(0f, 1f)
+                val bg = (0.16f * (1f - tarnish) + 0.05f * tarnish + rivet * 0.20f + goldTrim * 0.15f + wear * 0.06f).coerceIn(0f, 1f)
+                val bb = (0.11f * (1f - tarnish) + 0.05f * tarnish + rivet * 0.10f + goldTrim * 0.06f + wear * 0.03f).coerceIn(0f, 1f)
                 bronzeAlbedoBytes[o] = (br * 255f).toInt().toByte()
                 bronzeAlbedoBytes[o + 1] = (bg * 255f).toInt().toByte()
                 bronzeAlbedoBytes[o + 2] = (bb * 255f).toInt().toByte()
-                bronzeAlbedoBytes[o + 3] = (255f * (0.28f + wear * 0.35f)).toInt().toByte()
+                bronzeAlbedoBytes[o + 3] = (255f * (0.28f + wear * 0.35f + goldTrim * 0.22f)).toInt().toByte()
             }
         }
 

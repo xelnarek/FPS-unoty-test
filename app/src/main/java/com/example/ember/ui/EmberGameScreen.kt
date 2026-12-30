@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.ember.audio.AudioEngine3D
+import com.example.ember.audio.NarratorEngine
 import com.example.ember.data.ProfileStore
 import com.example.ember.game.GameSimulation
 import com.example.ember.game.GyroscopeController
@@ -31,6 +32,11 @@ fun EmberGameScreen() {
     var snap by remember { mutableStateOf(HudSnapshot()) }
 
     val audio = remember { AudioEngine3D() }
+    val narrator = remember {
+        NarratorEngine(context).apply {
+            enabled = profile.settings.narratorEnabled
+        }
+    }
     val sim = remember {
         var self: GameSimulation? = null
         GameSimulation(
@@ -40,6 +46,9 @@ fun EmberGameScreen() {
                 profile = updated
                 self?.bestTimeSec = updated.bestTimeSec
                 self?.bestiaryKills = updated.bestiaryKills
+            },
+            onNarrate = { line, urgent ->
+                narrator.speak(line, urgent)
             }
         ).apply {
             self = this
@@ -79,6 +88,7 @@ fun EmberGameScreen() {
                 androidx.lifecycle.Lifecycle.Event.ON_PAUSE -> {
                     glView?.onPause()
                     audio.setPaused(true)
+                    narrator.stopSpeaking()
                     gyroController.stop()
                 }
                 else -> Unit
@@ -88,6 +98,7 @@ fun EmberGameScreen() {
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
             gyroController.stop()
+            narrator.shutdown()
             audio.stop()
             glView?.queueEvent { renderer.release() }
         }
@@ -97,6 +108,8 @@ fun EmberGameScreen() {
         profile = profile.copy(settings = updated)
         profileStore.save(profile)
         sim.settings = updated
+        narrator.enabled = updated.narratorEnabled
+        if (!updated.narratorEnabled) narrator.stopSpeaking()
         if (updated.gyroEnabled && gyroController.hasGyro) {
             gyroController.start()
         } else {
@@ -157,6 +170,7 @@ fun EmberGameScreen() {
                 profile = profile,
                 input = sim.input,
                 onSelectClass = { pc -> applySettings(profile.settings.copy(selectedClass = pc)) },
+                onSelectWeapon = { wid -> applySettings(profile.settings.copy(selectedWeaponId = wid)) },
                 onPlay = {
                     if (!profile.introSeen) {
                         profile = profileStore.markIntroSeen(profile)
@@ -183,6 +197,9 @@ fun EmberGameScreen() {
             GameMode.FLY_IN, GameMode.PLAYING -> CombatHud(
                 snap = snap,
                 input = sim.input,
+                onToggleAutoFire = {
+                    applySettings(profile.settings.copy(autoFire = !profile.settings.autoFire))
+                },
                 onPause = {
                     sim.mode = GameMode.PAUSED
                     audio.setPaused(true)
@@ -203,7 +220,8 @@ fun EmberGameScreen() {
 
             GameMode.CHOICE -> ChoiceOverlay(
                 snap = snap,
-                onSelect = { opt -> sim.selectChoice(opt) }
+                onSelect = { opt -> sim.selectChoice(opt) },
+                onReroll = { sim.rerollChoices() }
             )
 
             GameMode.DEAD -> snap.result?.let { res ->
@@ -244,6 +262,7 @@ fun EmberGameScreen() {
                         sim.bestTimeSec = imported.bestTimeSec
                         sim.metaRanks = imported.metaRanks
                         sim.bestiaryKills = imported.bestiaryKills
+                        narrator.enabled = imported.settings.narratorEnabled
                         if (imported.settings.gyroEnabled && gyroController.hasGyro) {
                             gyroController.start()
                         } else {
@@ -258,6 +277,7 @@ fun EmberGameScreen() {
                         sim.bestTimeSec = restored.bestTimeSec
                         sim.metaRanks = restored.metaRanks
                         sim.bestiaryKills = restored.bestiaryKills
+                        narrator.enabled = restored.settings.narratorEnabled
                         if (restored.settings.gyroEnabled && gyroController.hasGyro) {
                             gyroController.start()
                         } else {

@@ -14,9 +14,12 @@ import com.example.ember.model.HudSnapshot
 import com.example.ember.model.QualityPreset
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
+import kotlin.math.abs
+import kotlin.math.atan
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.sin
+import kotlin.math.tan
 
 class GlProgram(vsSrc: String, fsSrc: String) {
     val id: Int
@@ -86,6 +89,9 @@ class EmberRenderer(
     private var renderH = 720
     private var currentPreset = QualityPreset.HIGH
     private var currentAutoRes = true
+    private var dynamicResScale = 1.0f
+    private var appliedResScale = 1.0f
+    private var resCheckTimer = 0f
 
     // Zero-GC reusable math matrices & arrays
     private val viewM = FloatArray(16)
@@ -197,6 +203,8 @@ class EmberRenderer(
         if (s.quality != currentPreset || s.autoResolution != currentAutoRes) {
             currentPreset = s.quality
             currentAutoRes = s.autoResolution
+            dynamicResScale = 1.0f
+            resCheckTimer = 0f
             rebuildRenderTargets()
             if (bakedTexSize != currentPreset.textureSize) {
                 scheduleTextureBake(currentPreset.textureSize)
@@ -212,6 +220,18 @@ class EmberRenderer(
             fpsEstimate = (fpsAccum / fpsTimer).toInt().coerceIn(1, 240)
             fpsAccum = 0
             fpsTimer = 0f
+        }
+        resCheckTimer += dt
+        if (currentAutoRes && resCheckTimer >= 2.0f) {
+            resCheckTimer = 0f
+            if (fpsEstimate < 42) {
+                dynamicResScale = (dynamicResScale - 0.10f).coerceAtLeast(0.68f)
+            } else if (fpsEstimate > 55 && dynamicResScale < 1.0f) {
+                dynamicResScale = (dynamicResScale + 0.08f).coerceAtMost(1.0f)
+            }
+            if (abs(dynamicResScale - appliedResScale) >= 0.07f) {
+                rebuildRenderTargets()
+            }
         }
 
         // Deep obsidian / ash-gold / blood-crimson atmosphere palette
@@ -238,13 +258,19 @@ class EmberRenderer(
             GLES30.glCullFace(GLES30.GL_BACK)
         }
 
-        // Camera setup
+        // Camera setup (aspect-aware wide FOV so portrait phones & Windows have clear peripheral vision)
         val aspect = screenW.toFloat() / screenH.toFloat()
         if (sim.mode == GameMode.CODEX) {
-            Matrix.perspectiveM(projM, 0, 48f, aspect, 0.15f, 60f)
+            val codexFov = if (aspect < 0.85f) 56f else 46f
+            Matrix.perspectiveM(projM, 0, codexFov, aspect, 0.15f, 60f)
             Matrix.setLookAtM(viewM, 0, 0f, 1.45f, 5.4f, 0f, 0.7f, 0f, 0f, 1f, 0f)
         } else {
-            Matrix.perspectiveM(projM, 0, sim.fovDeg, aspect, 0.12f, 160f)
+            val vFov = computePerspectiveVerticalFov(
+                baseHorizFovDeg = sim.settings.baseFovDeg,
+                boostDeg = sim.fovDeg - 76f,
+                aspect = aspect
+            )
+            Matrix.perspectiveM(projM, 0, vFov, aspect, 0.12f, 180f)
             Matrix.setIdentityM(viewM, 0)
             if (sim.mode == GameMode.PLAYING) {
                 Matrix.rotateM(viewM, 0, -Math.toDegrees(sim.strafeTilt.toDouble()).toFloat(), 0f, 0f, 1f)
@@ -329,8 +355,12 @@ class EmberRenderer(
         GLES30.glUniform1f(comp.loc("uBloomStrength"), if (bloomPasses > 0) 0.42f + sim.bloodEmber * 0.16f else 0f)
         GLES30.glUniform1f(comp.loc("uHdrEnabled"), if (sim.settings.hdrEnabled) 1f else 0f)
         val shakeScale = if (sim.settings.reducedShake) 0.22f else 1f
+        val critScale = if (sim.settings.reducedShake) 0.42f else 1f
+        GLES30.glUniform1f(comp.loc("uTime"), sim.menuOrbitTime)
         GLES30.glUniform1f(comp.loc("uShockwave"), sim.shockwaveDistort * shakeScale)
         GLES30.glUniform1f(comp.loc("uAberration"), sim.chromaticAberration * shakeScale)
+        GLES30.glUniform1f(comp.loc("uCriticalHealth"), sim.criticalHealthIntensity * critScale)
+        GLES30.glUniform1f(comp.loc("uDamageDistort"), sim.heavyDamageDistort * shakeScale)
         GLES30.glUniform1f(comp.loc("uSpeedPulse"), sim.speedPulse * shakeScale)
         GLES30.glUniform1f(comp.loc("uDamageFlash"), sim.damageFlash)
         GLES30.glUniform1f(comp.loc("uPerfectDash"), sim.perfectDashFlash)
@@ -358,18 +388,29 @@ class EmberRenderer(
                 for (i in 0 until GameSimulation.MAX_ENEMIES) {
                     if (!sim.eActive[i] || sim.eDissolve[i] > 0f) continue
                     val isBoss = sim.eKind[i] == EnemyKind.ARCHON.id
-                    val isElite = sim.eElite[i] != 0 && !isBoss
+                    val kindObj = EnemyKind.entries.getOrElse(sim.eKind[i]) { EnemyKind.SQUID }
+                    val isElite = (sim.eElite[i] != 0 || kindObj.isMiniBoss) && !isBoss
                     val telegraphing = sim.eTelegraph[i] > 0.35f
                     if (!isElite && !telegraphing) continue
-                    val topOffset = when (sim.eKind[i]) {
-                        EnemyKind.SQUID.id -> 1.85f
-                        EnemyKind.SPIDER.id -> 1.25f
-                        EnemyKind.ORACLE.id -> 2.15f
-                        EnemyKind.CULTIST.id -> 2.05f
-                        else -> 3.6f
+                    val topOffset = when (kindObj) {
+                        EnemyKind.SQUID -> 1.85f
+                        EnemyKind.SPIDER -> 1.25f
+                        EnemyKind.ORACLE -> 2.15f
+                        EnemyKind.CULTIST -> 2.05f
+                        EnemyKind.WRAITH -> 1.95f
+                        EnemyKind.JUGGERNAUT -> 2.55f
+                        EnemyKind.LEECH -> 1.15f
+                        EnemyKind.SERAPH -> 2.25f
+                        EnemyKind.SENTINEL -> 1.85f
+                        EnemyKind.HERALD -> 2.95f
+                        EnemyKind.MATRIARCH -> 2.45f
+                        EnemyKind.INQUISITOR -> 3.05f
+                        EnemyKind.ARCHON -> 3.8f
                     }
                     if (projectWorldToScreen(sim.eX[i], sim.eY[i] + topOffset, sim.eZ[i])) {
                         val affix = EliteAffix.entries.getOrElse(sim.eElite[i]) { EliteAffix.NONE }
+                        val label = if (kindObj.isMiniBoss) kindObj.title.uppercase() else affix.label
+                        val colHex = if (kindObj.isMiniBoss) 0xFFFFB703 else affix.colorHex
                         markers.add(
                             EnemyMarkerHud(
                                 xNorm = projOutX,
@@ -377,8 +418,8 @@ class EmberRenderer(
                                 hpRatio = (sim.eHp[i] / max(1f, sim.eMaxHp[i])).coerceIn(0f, 1f),
                                 isElite = isElite,
                                 isBoss = isBoss,
-                                affixLabel = affix.label,
-                                affixColorHex = affix.colorHex,
+                                affixLabel = label,
+                                affixColorHex = colHex,
                                 telegraphing = telegraphing
                             )
                         )
@@ -496,10 +537,18 @@ class EmberRenderer(
             Matrix.multiplyMM(lightMVP, 0, lightVP, 0, modelM, 0)
             GLES30.glUniformMatrix4fv(locMvp, 1, false, lightMVP, 0)
             when (sim.eKind[i]) {
-                0 -> lib.squid.draw()
-                1 -> lib.spider.draw()
-                2 -> lib.oracle.draw()
-                3 -> lib.cultist.draw()
+                EnemyKind.SQUID.id -> lib.squid.draw()
+                EnemyKind.SPIDER.id -> lib.spider.draw()
+                EnemyKind.ORACLE.id -> lib.oracle.draw()
+                EnemyKind.CULTIST.id -> lib.cultist.draw()
+                EnemyKind.WRAITH.id -> lib.wraith.draw()
+                EnemyKind.JUGGERNAUT.id -> lib.juggernaut.draw()
+                EnemyKind.LEECH.id -> lib.leech.draw()
+                EnemyKind.SERAPH.id -> lib.seraph.draw()
+                EnemyKind.SENTINEL.id -> lib.sentinel.draw()
+                EnemyKind.HERALD.id -> lib.herald.draw()
+                EnemyKind.MATRIARCH.id -> lib.matriarch.draw()
+                EnemyKind.INQUISITOR.id -> lib.inquisitor.draw()
                 else -> lib.archon.draw()
             }
         }
@@ -591,7 +640,7 @@ class EmberRenderer(
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex.detailNormal)
         GLES30.glUniform1i(ar.loc("uDetailNormal"), 2)
 
-        // Distant monumental obelisks surrounding the abyss
+        // Distant monumental obelisks & abyssal horizon spires
         for (i in 0 until 8) {
             val a = (i / 8f) * 6.28318f + 0.2f
             val r = 42f + (i % 2) * 14f
@@ -604,6 +653,19 @@ class EmberRenderer(
             GLES30.glUniform3f(ar.loc("uEmissive"), 0.04f, 0.03f, 0.07f)
             GLES30.glUniform1f(ar.loc("uMetallic"), 0.2f)
             lib.obelisk.draw()
+        }
+        for (i in 0 until 10) {
+            val a = (i / 10f) * 6.28318f + 0.11f
+            val r = 60f + (i % 3) * 9f
+            Matrix.setIdentityM(modelM, 0)
+            Matrix.translateM(modelM, 0, cos(a) * r, -17f + (i % 2) * 3f, sin(a) * r)
+            Matrix.rotateM(modelM, 0, (i * 36f), 0f, 1f, 0f)
+            GLES30.glUniformMatrix4fv(ar.loc("uModel"), 1, false, modelM, 0)
+            GLES30.glUniform1f(ar.loc("uSwayAmount"), 0f)
+            GLES30.glUniform3f(ar.loc("uTint"), 0.24f, 0.22f, 0.28f)
+            GLES30.glUniform3f(ar.loc("uEmissive"), 0.06f, 0.018f, 0.014f)
+            GLES30.glUniform1f(ar.loc("uMetallic"), 0.35f)
+            lib.distantSpire.draw()
         }
 
         if (isCathedral) {
@@ -695,6 +757,32 @@ class EmberRenderer(
         GLES30.glUniform1f(ar.loc("uMetallic"), 0.94f)
         lib.bell.draw()
 
+        // Active Roguelike Shrines & Artifact Chests on the arena
+        if (sim.shrineActive) {
+            val sPulse = 0.65f + 0.35f * sin(sim.menuOrbitTime * 4.2f)
+            Matrix.setIdentityM(modelM, 0)
+            Matrix.translateM(modelM, 0, sim.shrineX, 0f, sim.shrineZ)
+            Matrix.rotateM(modelM, 0, sim.menuOrbitTime * 28f, 0f, 1f, 0f)
+            GLES30.glUniformMatrix4fv(ar.loc("uModel"), 1, false, modelM, 0)
+            GLES30.glUniform1f(ar.loc("uSwayAmount"), 0f)
+            when (sim.shrineKind) {
+                0 -> { // Artifact Reliquary (Gold)
+                    GLES30.glUniform3f(ar.loc("uTint"), 0.45f, 0.34f, 0.18f)
+                    GLES30.glUniform3f(ar.loc("uEmissive"), 1.05f * sPulse, 0.68f * sPulse, 0.16f * sPulse)
+                }
+                1 -> { // Blood Shrine (Crimson)
+                    GLES30.glUniform3f(ar.loc("uTint"), 0.36f, 0.12f, 0.16f)
+                    GLES30.glUniform3f(ar.loc("uEmissive"), 1.15f * sPulse, 0.18f * sPulse, 0.24f * sPulse)
+                }
+                else -> { // Sanctuary / Blessing Shrine (Cyan)
+                    GLES30.glUniform3f(ar.loc("uTint"), 0.16f, 0.32f, 0.36f)
+                    GLES30.glUniform3f(ar.loc("uEmissive"), 0.22f * sPulse, 0.88f * sPulse, 1.05f * sPulse)
+                }
+            }
+            GLES30.glUniform1f(ar.loc("uMetallic"), 0.88f)
+            lib.shrine.draw()
+        }
+
         // Pass 2b: Animated living flames inside all 6 braziers (additive blending!)
         val flProg = progFlame ?: return
         GLES30.glEnable(GLES30.GL_BLEND)
@@ -742,8 +830,10 @@ class EmberRenderer(
             val kind = sim.eKind[i]
             val elite = EliteAffix.entries[sim.eElite[i]]
             val scale = when {
-                kind == 4 -> 1.18f + if (sim.eBossPhase[i] == 2) 0.12f else 0f
-                elite != EliteAffix.NONE -> 1.24f
+                kind == EnemyKind.ARCHON.id -> 1.18f + if (sim.eBossPhase[i] == 2) 0.12f else 0f
+                kind == EnemyKind.HERALD.id || kind == EnemyKind.MATRIARCH.id || kind == EnemyKind.INQUISITOR.id -> 1.16f
+                kind == EnemyKind.JUGGERNAUT.id -> if (elite != EliteAffix.NONE) 1.22f else 1.08f
+                elite != EliteAffix.NONE -> 1.22f
                 else -> 1.0f
             }
 
@@ -755,13 +845,21 @@ class EmberRenderer(
 
             // Distinct high-contrast color coding + grayscale rim separation
             when (kind) {
-                0 -> GLES30.glUniform3f(en.loc("uBaseColor"), 0.22f, 0.14f, 0.28f) // Squid
-                1 -> GLES30.glUniform3f(en.loc("uBaseColor"), 0.26f, 0.12f, 0.12f) // Spider
-                2 -> GLES30.glUniform3f(en.loc("uBaseColor"), 0.16f, 0.12f, 0.26f) // Oracle
-                3 -> GLES30.glUniform3f(en.loc("uBaseColor"), 0.24f, 0.10f, 0.28f) // Cultist
-                else -> GLES30.glUniform3f(en.loc("uBaseColor"), 0.18f, 0.08f, 0.14f) // Archon Boss
+                EnemyKind.SQUID.id -> GLES30.glUniform3f(en.loc("uBaseColor"), 0.22f, 0.14f, 0.28f)
+                EnemyKind.SPIDER.id -> GLES30.glUniform3f(en.loc("uBaseColor"), 0.26f, 0.12f, 0.12f)
+                EnemyKind.ORACLE.id -> GLES30.glUniform3f(en.loc("uBaseColor"), 0.16f, 0.12f, 0.26f)
+                EnemyKind.CULTIST.id -> GLES30.glUniform3f(en.loc("uBaseColor"), 0.24f, 0.10f, 0.28f)
+                EnemyKind.WRAITH.id -> GLES30.glUniform3f(en.loc("uBaseColor"), 0.10f, 0.16f, 0.24f)
+                EnemyKind.JUGGERNAUT.id -> GLES30.glUniform3f(en.loc("uBaseColor"), 0.28f, 0.14f, 0.10f)
+                EnemyKind.LEECH.id -> GLES30.glUniform3f(en.loc("uBaseColor"), 0.30f, 0.08f, 0.10f)
+                EnemyKind.SERAPH.id -> GLES30.glUniform3f(en.loc("uBaseColor"), 0.26f, 0.20f, 0.12f)
+                EnemyKind.SENTINEL.id -> GLES30.glUniform3f(en.loc("uBaseColor"), 0.20f, 0.16f, 0.18f)
+                EnemyKind.HERALD.id -> GLES30.glUniform3f(en.loc("uBaseColor"), 0.32f, 0.14f, 0.08f)
+                EnemyKind.MATRIARCH.id -> GLES30.glUniform3f(en.loc("uBaseColor"), 0.24f, 0.08f, 0.14f)
+                EnemyKind.INQUISITOR.id -> GLES30.glUniform3f(en.loc("uBaseColor"), 0.18f, 0.09f, 0.28f)
+                else -> GLES30.glUniform3f(en.loc("uBaseColor"), 0.18f, 0.08f, 0.14f)
             }
-            if (kind == 4) {
+            if (kind == EnemyKind.ARCHON.id) {
                 if (sim.eBossPhase[i] == 2) {
                     GLES30.glUniform3f(en.loc("uRimColor"), 2.15f, 0.42f, 0.26f)
                 } else {
@@ -774,10 +872,18 @@ class EmberRenderer(
                 GLES30.glUniform3f(en.loc("uRimColor"), r * 1.45f, g * 1.45f, b * 1.45f)
             } else {
                 when (kind) {
-                    0 -> GLES30.glUniform3f(en.loc("uRimColor"), 1.0f, 0.42f, 0.36f)
-                    1 -> GLES30.glUniform3f(en.loc("uRimColor"), 1.15f, 0.32f, 0.28f)
-                    2 -> GLES30.glUniform3f(en.loc("uRimColor"), 0.92f, 0.48f, 1.35f)
-                    else -> GLES30.glUniform3f(en.loc("uRimColor"), 1.25f, 0.52f, 1.65f)
+                    EnemyKind.SQUID.id -> GLES30.glUniform3f(en.loc("uRimColor"), 1.0f, 0.42f, 0.36f)
+                    EnemyKind.SPIDER.id -> GLES30.glUniform3f(en.loc("uRimColor"), 1.15f, 0.32f, 0.28f)
+                    EnemyKind.ORACLE.id -> GLES30.glUniform3f(en.loc("uRimColor"), 0.92f, 0.48f, 1.35f)
+                    EnemyKind.CULTIST.id -> GLES30.glUniform3f(en.loc("uRimColor"), 1.25f, 0.52f, 1.65f)
+                    EnemyKind.WRAITH.id -> GLES30.glUniform3f(en.loc("uRimColor"), 0.36f, 1.55f, 1.85f)
+                    EnemyKind.LEECH.id -> GLES30.glUniform3f(en.loc("uRimColor"), 1.75f, 0.24f, 0.28f)
+                    EnemyKind.SERAPH.id -> GLES30.glUniform3f(en.loc("uRimColor"), 1.95f, 1.45f, 0.42f)
+                    EnemyKind.SENTINEL.id -> GLES30.glUniform3f(en.loc("uRimColor"), 1.45f, 0.78f, 0.26f)
+                    EnemyKind.HERALD.id -> GLES30.glUniform3f(en.loc("uRimColor"), 2.10f, 0.92f, 0.24f)
+                    EnemyKind.MATRIARCH.id -> GLES30.glUniform3f(en.loc("uRimColor"), 1.85f, 0.30f, 0.55f)
+                    EnemyKind.INQUISITOR.id -> GLES30.glUniform3f(en.loc("uRimColor"), 1.45f, 0.55f, 2.05f)
+                    else -> GLES30.glUniform3f(en.loc("uRimColor"), 1.85f, 0.86f, 0.24f)
                 }
             }
             GLES30.glUniform1f(en.loc("uHpRatio"), (sim.eHp[i] / max(1f, sim.eMaxHp[i])).coerceIn(0f, 1f))
@@ -788,10 +894,18 @@ class EmberRenderer(
             GLES30.glUniform1i(en.loc("uStatusFlags"), sim.eStatus[i])
 
             when (kind) {
-                0 -> lib.squid.draw()
-                1 -> lib.spider.draw()
-                2 -> lib.oracle.draw()
-                3 -> lib.cultist.draw()
+                EnemyKind.SQUID.id -> lib.squid.draw()
+                EnemyKind.SPIDER.id -> lib.spider.draw()
+                EnemyKind.ORACLE.id -> lib.oracle.draw()
+                EnemyKind.CULTIST.id -> lib.cultist.draw()
+                EnemyKind.WRAITH.id -> lib.wraith.draw()
+                EnemyKind.JUGGERNAUT.id -> lib.juggernaut.draw()
+                EnemyKind.LEECH.id -> lib.leech.draw()
+                EnemyKind.SERAPH.id -> lib.seraph.draw()
+                EnemyKind.SENTINEL.id -> lib.sentinel.draw()
+                EnemyKind.HERALD.id -> lib.herald.draw()
+                EnemyKind.MATRIARCH.id -> lib.matriarch.draw()
+                EnemyKind.INQUISITOR.id -> lib.inquisitor.draw()
                 else -> lib.archon.draw()
             }
         }
@@ -822,6 +936,24 @@ class EmberRenderer(
                 GLES30.glUniformMatrix4fv(locMvp, 1, false, mvpM, 0)
                 val boost = if (sim.gValue[i] > 1) 1.95f else 1.48f
                 GLES30.glUniform4f(locCol, 1.0f * boost, 0.72f * boost, 0.22f * boost, 1f)
+            }
+            lib.gem.draw()
+        }
+
+        // Floating Ritual Relics (Fury / Blood / Storm)
+        for (i in 0 until GameSimulation.MAX_RELICS) {
+            if (!sim.relActive[i]) continue
+            val bob = 1.15f + sin(sim.menuOrbitTime * 3.6f + i * 2.1f) * 0.22f
+            Matrix.setIdentityM(modelM, 0)
+            Matrix.translateM(modelM, 0, sim.relX[i], bob, sim.relZ[i])
+            Matrix.rotateM(modelM, 0, sim.menuOrbitTime * 95f + i * 45f, 0f, 1f, 0f)
+            Matrix.scaleM(modelM, 0, 1.85f, 1.85f, 1.85f)
+            Matrix.multiplyMM(mvpM, 0, viewProjM, 0, modelM, 0)
+            GLES30.glUniformMatrix4fv(locMvp, 1, false, mvpM, 0)
+            when (sim.relKind[i]) {
+                0 -> GLES30.glUniform4f(locCol, 2.5f, 1.35f, 0.25f, 1f) // Fury (Gold-Ember)
+                1 -> GLES30.glUniform4f(locCol, 2.6f, 0.28f, 0.35f, 1f) // Blood (Crimson)
+                else -> GLES30.glUniform4f(locCol, 0.32f, 2.15f, 2.45f, 1f) // Storm (Cyan)
             }
             lib.gem.draw()
         }
@@ -891,22 +1023,24 @@ class EmberRenderer(
         val tex = textures ?: return
         GLES30.glClear(GLES30.GL_DEPTH_BUFFER_BIT)
         val isPortrait = aspect < 0.85f
-        val fov = if (isPortrait) 76f else 68f
-        val wx = if (isPortrait) 0.16f else 0.32f
-        val wy = if (isPortrait) -0.25f else -0.28f
-        val wz = if (isPortrait) -0.60f else -0.64f
-        val yawDeg = if (isPortrait) 11f else -6f
+        val fov = 62f
+        val wx = if (isPortrait) 0.22f else 0.38f
+        val wy = if (isPortrait) -0.32f else -0.31f
+        val wz = if (isPortrait) -0.70f else -0.74f
+        val wScale = if (isPortrait) 0.50f else 0.58f
+        val yawDeg = if (isPortrait) 10f else -5f
         Matrix.perspectiveM(projM, 0, fov, aspect, 0.05f, 10f)
         wp.use()
         Matrix.setIdentityM(modelM, 0)
         Matrix.translateM(
             modelM, 0,
-            wx + sim.weaponSwayX,
-            wy + sim.weaponSwayY - sim.weaponRecoil * 0.03f,
-            wz + sim.weaponRecoil * 0.11f
+            wx + sim.weaponSwayX * 0.7f,
+            wy + sim.weaponSwayY * 0.7f - sim.weaponRecoil * 0.025f,
+            wz + sim.weaponRecoil * 0.08f
         )
         Matrix.rotateM(modelM, 0, sim.weaponRecoil * 9.5f, 1f, 0f, 0f)
         Matrix.rotateM(modelM, 0, yawDeg, 0f, 1f, 0f)
+        Matrix.scaleM(modelM, 0, wScale, wScale, wScale)
         GLES30.glUniformMatrix4fv(wp.loc("uModel"), 1, false, modelM, 0)
         GLES30.glUniformMatrix4fv(wp.loc("uViewProj"), 1, false, projM, 0)
         GLES30.glUniform3f(wp.loc("uCamPos"), 0f, 0f, 0f)
@@ -914,7 +1048,8 @@ class EmberRenderer(
         GLES30.glUniform1f(wp.loc("uFlashStrength"), sim.lastFlashStrength)
         GLES30.glUniform1f(wp.loc("uBloodEmber"), sim.bloodEmber)
         GLES30.glUniform1f(wp.loc("uUltCharge"), sim.ultCharge)
-        val cHex = sim.settings.selectedClass.colorHex
+        val activeWep = sim.settings.effectiveWeapon()
+        val cHex = activeWep.colorHex
         GLES30.glUniform3f(
             wp.loc("uClassColor"),
             ((cHex shr 16) and 0xFF) / 255f,
@@ -924,10 +1059,13 @@ class EmberRenderer(
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex.bronzeAlbedo)
         GLES30.glUniform1i(wp.loc("uAlbedo"), 0)
-        when (sim.settings.selectedClass.weaponModelId) {
+        when (activeWep.id) {
             1 -> lib.weaponLancer.draw()
             2 -> lib.weaponReaper.draw()
             3 -> lib.weaponCantor.draw()
+            4 -> lib.weaponSunburst.draw()
+            5 -> lib.weaponMortar.draw()
+            6 -> lib.weaponBastion.draw()
             else -> lib.weapon.draw()
         }
     }
@@ -983,25 +1121,77 @@ class EmberRenderer(
         GLES30.glUniform1f(en.loc("uTelegraph"), 0.15f + 0.12f * sin(sim.menuOrbitTime * 3.0f))
         GLES30.glUniform1i(en.loc("uStatusFlags"), 0)
         when (sim.codexKind.id) {
-            0 -> {
+            EnemyKind.SQUID.id -> {
                 GLES30.glUniform3f(en.loc("uBaseColor"), 0.24f, 0.15f, 0.30f)
                 GLES30.glUniform3f(en.loc("uRimColor"), 1.25f, 0.48f, 0.38f)
                 lib.squid.draw()
             }
-            1 -> {
+            EnemyKind.SPIDER.id -> {
                 GLES30.glUniform3f(en.loc("uBaseColor"), 0.28f, 0.12f, 0.12f)
                 GLES30.glUniform3f(en.loc("uRimColor"), 1.35f, 0.32f, 0.28f)
                 lib.spider.draw()
             }
-            2 -> {
+            EnemyKind.ORACLE.id -> {
                 GLES30.glUniform3f(en.loc("uBaseColor"), 0.18f, 0.12f, 0.28f)
                 GLES30.glUniform3f(en.loc("uRimColor"), 1.05f, 0.55f, 1.5f)
                 lib.oracle.draw()
             }
-            3 -> {
+            EnemyKind.CULTIST.id -> {
                 GLES30.glUniform3f(en.loc("uBaseColor"), 0.24f, 0.10f, 0.28f)
                 GLES30.glUniform3f(en.loc("uRimColor"), 1.25f, 0.52f, 1.65f)
                 lib.cultist.draw()
+            }
+            EnemyKind.WRAITH.id -> {
+                GLES30.glUniform3f(en.loc("uBaseColor"), 0.10f, 0.16f, 0.24f)
+                GLES30.glUniform3f(en.loc("uRimColor"), 0.36f, 1.55f, 1.85f)
+                lib.wraith.draw()
+            }
+            EnemyKind.JUGGERNAUT.id -> {
+                Matrix.scaleM(modelM, 0, 0.85f, 0.85f, 0.85f)
+                GLES30.glUniformMatrix4fv(en.loc("uModel"), 1, false, modelM, 0)
+                GLES30.glUniform3f(en.loc("uBaseColor"), 0.28f, 0.14f, 0.10f)
+                GLES30.glUniform3f(en.loc("uRimColor"), 1.85f, 0.86f, 0.24f)
+                lib.juggernaut.draw()
+            }
+            EnemyKind.LEECH.id -> {
+                GLES30.glUniform3f(en.loc("uBaseColor"), 0.30f, 0.08f, 0.10f)
+                GLES30.glUniform3f(en.loc("uRimColor"), 1.75f, 0.24f, 0.28f)
+                lib.leech.draw()
+            }
+            EnemyKind.SERAPH.id -> {
+                Matrix.scaleM(modelM, 0, 0.85f, 0.85f, 0.85f)
+                GLES30.glUniformMatrix4fv(en.loc("uModel"), 1, false, modelM, 0)
+                GLES30.glUniform3f(en.loc("uBaseColor"), 0.26f, 0.20f, 0.12f)
+                GLES30.glUniform3f(en.loc("uRimColor"), 1.95f, 1.45f, 0.42f)
+                lib.seraph.draw()
+            }
+            EnemyKind.SENTINEL.id -> {
+                Matrix.scaleM(modelM, 0, 0.9f, 0.9f, 0.9f)
+                GLES30.glUniformMatrix4fv(en.loc("uModel"), 1, false, modelM, 0)
+                GLES30.glUniform3f(en.loc("uBaseColor"), 0.20f, 0.16f, 0.18f)
+                GLES30.glUniform3f(en.loc("uRimColor"), 1.45f, 0.78f, 0.26f)
+                lib.sentinel.draw()
+            }
+            EnemyKind.HERALD.id -> {
+                Matrix.scaleM(modelM, 0, 0.65f, 0.65f, 0.65f)
+                GLES30.glUniformMatrix4fv(en.loc("uModel"), 1, false, modelM, 0)
+                GLES30.glUniform3f(en.loc("uBaseColor"), 0.32f, 0.14f, 0.08f)
+                GLES30.glUniform3f(en.loc("uRimColor"), 2.10f, 0.92f, 0.24f)
+                lib.herald.draw()
+            }
+            EnemyKind.MATRIARCH.id -> {
+                Matrix.scaleM(modelM, 0, 0.60f, 0.60f, 0.60f)
+                GLES30.glUniformMatrix4fv(en.loc("uModel"), 1, false, modelM, 0)
+                GLES30.glUniform3f(en.loc("uBaseColor"), 0.24f, 0.08f, 0.14f)
+                GLES30.glUniform3f(en.loc("uRimColor"), 1.85f, 0.30f, 0.55f)
+                lib.matriarch.draw()
+            }
+            EnemyKind.INQUISITOR.id -> {
+                Matrix.scaleM(modelM, 0, 0.68f, 0.68f, 0.68f)
+                GLES30.glUniformMatrix4fv(en.loc("uModel"), 1, false, modelM, 0)
+                GLES30.glUniform3f(en.loc("uBaseColor"), 0.18f, 0.09f, 0.28f)
+                GLES30.glUniform3f(en.loc("uRimColor"), 1.45f, 0.55f, 2.05f)
+                lib.inquisitor.draw()
             }
             else -> {
                 Matrix.scaleM(modelM, 0, 0.55f, 0.55f, 0.55f)
@@ -1013,9 +1203,23 @@ class EmberRenderer(
         }
     }
 
+    private fun computePerspectiveVerticalFov(baseHorizFovDeg: Float, boostDeg: Float, aspect: Float): Float {
+        val boost = boostDeg.coerceIn(0f, 18f)
+        return if (aspect >= 1.0f) {
+            val targetHFov = (baseHorizFovDeg + boost).coerceIn(85f, 132f)
+            val halfH = Math.toRadians(targetHFov * 0.5)
+            val vFovRad = 2.0 * atan(tan(halfH) / aspect.toDouble())
+            Math.toDegrees(vFovRad).toFloat().coerceIn(58f, 102f)
+        } else {
+            val norm = ((baseHorizFovDeg - 85f) / 35f).coerceIn(0f, 1f)
+            (95f + norm * 16f + boost * 0.5f).coerceIn(90f, 115f)
+        }
+    }
+
     private fun rebuildRenderTargets() {
         deleteFbos()
-        val scale = if (currentAutoRes) currentPreset.autoScale else 1.0f
+        appliedResScale = dynamicResScale
+        val scale = if (currentAutoRes) currentPreset.autoScale * dynamicResScale else 1.0f
         var rw = (screenW * scale).toInt().coerceAtLeast(320)
         var rh = (screenH * scale).toInt().coerceAtLeast(240)
         // Smart fill-rate cap for smooth FPS on dense displays & streaming emulator

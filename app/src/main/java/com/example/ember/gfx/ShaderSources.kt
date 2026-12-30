@@ -75,6 +75,11 @@ void main() {
     col += vec3(0.85, 0.78, 0.68) * star1 * starMask * 0.65;
     col += vec3(1.10, 0.42, 0.25) * star2 * starMask * 0.55;
 
+    // Subtle drifting cosmic abyssal nebula ribbons in deep void
+    float nebWave = sin(dir.x * 5.2 + dir.z * 3.8 + uTime * 0.06) * cos(dir.y * 7.5 - dir.x * 4.1 - uTime * 0.04);
+    float nebMask = smoothstep(0.15, 0.85, nebWave * 0.5 + 0.5) * smoothstep(0.28, 0.78, h);
+    col += mix(vec3(0.032, 0.008, 0.022), vec3(0.065, 0.010, 0.012), uArc) * nebMask * 0.55;
+
     // Razor-sharp thin dark eclipse ring high behind the horizon
     vec3 sunDir = normalize(vec3(0.22, 0.36, -0.91));
     float d = dot(dir, sunDir);
@@ -85,14 +90,16 @@ void main() {
     float discMask = smoothstep(eclipseEdge - 0.0012, eclipseEdge + 0.0015, d);
     col *= (1.0 - discMask * 0.97);
 
-    // Razor-thin molten gold & blood-crimson corona line
+    // Razor-thin molten gold & blood-crimson corona line + subtle rotating outer rune halo
     float angle = atan(dir.y - sunDir.y, dir.x - sunDir.x);
     float flareMod = 0.78 + 0.22 * sin(angle * 11.0 + uTime * 0.7) * sin(angle * 5.0 - uTime * 0.35);
     float thinRing = exp(-abs(distEdge) * 950.0) * flareMod;
+    float runeBand = exp(-abs(distEdge + 0.016) * 420.0) * (0.45 + 0.55 * sin(angle * 18.0 - uTime * 0.45));
     float outerHalo = exp(-max(0.0, -distEdge) * 85.0) * (1.0 - discMask) * flareMod;
     vec3 ringCore = mix(vec3(2.40, 1.45, 0.42), vec3(2.85, 0.38, 0.16), uArc);
     vec3 haloCol = mix(vec3(0.58, 0.14, 0.06), vec3(0.85, 0.09, 0.08), uArc);
     col += ringCore * thinRing * (0.95 + 0.12 * sin(uTime * 1.1));
+    col += ringCore * runeBand * (0.16 + 0.18 * uArc);
     col += haloCol * outerHalo * 0.19;
 
     // Thin vertical burning ember slit inside eclipse core as abyss intensifies
@@ -100,8 +107,8 @@ void main() {
     col += mix(vec3(1.5, 0.65, 0.15), vec3(2.4, 0.28, 0.12), uArc) * slit * (0.12 + uArc * 0.68);
 
     // Distant deep-crimson lightning flicker during intense waves
-    float flash = pow(max(0.0, sin(uTime * 1.7 + sin(uTime * 3.9))), 34.0) * uArc;
-    col += vec3(0.32, 0.05, 0.06) * flash * smoothstep(0.25, 0.78, h) * 0.35;
+    float flash = pow(max(0.0, sin(uTime * 1.7 + sin(uTime * 3.9))), 30.0) * (0.2 + uArc * 0.8);
+    col += vec3(0.36, 0.06, 0.07) * flash * smoothstep(0.22, 0.78, h) * 0.42;
 
     // Grounded dark crimson mist band right at horizon line
     float band = exp(-abs(dir.y) * 10.5);
@@ -233,11 +240,13 @@ void main() {
     float fresnel = pow(1.0 - ndv, 4.2);
     float shadow = sampleShadow(vShadowCoord, ndl);
 
-    // Dark obsidian hemisphere + crisp wet specular glints tinted crimson/gold
-    vec3 envSky = mix(vec3(0.045, 0.028, 0.042), vec3(0.14, 0.026, 0.022), uArc);
-    vec3 ambient = albedo * (0.20 + envSky * 0.85) * ao;
+    // Dark obsidian hemisphere + crisp wet puddle glints tinted crimson/gold
+    vec3 envSky = mix(vec3(0.052, 0.030, 0.046), vec3(0.16, 0.030, 0.024), uArc);
+    vec3 ambient = albedo * (0.20 + envSky * 0.88) * ao;
     vec3 diffuse = albedo * uLightColor * ndl * mix(0.22, 1.0, shadow) * 1.15;
-    vec3 specular = uLightColor * spec * shadow * 1.15 + envSky * fresnel * mix(1.15, 0.12, roughness);
+    float puddleWet = smoothstep(0.32, 0.08, roughness);
+    vec3 specular = uLightColor * spec * shadow * (1.15 + puddleWet * 0.65)
+                  + envSky * fresnel * mix(1.35, 0.12, roughness);
     vec3 col = ambient + diffuse + specular;
 
     // Deep simmering molten-ember magma veins inside basalt cracks
@@ -510,7 +519,11 @@ void main() {
     float spec = pow(max(dot(N, H), 0.0), 48.0);
     float rim = pow(1.0 - ndv, 2.25);
 
-    vec3 col = uBaseColor * (0.14 + 0.85 * ndl) + vec3(0.95, 0.82, 0.72) * spec * 0.42 + uRimColor * rim * 1.38;
+    vec3 col = uBaseColor * (0.16 + 0.88 * ndl) + vec3(1.05, 0.86, 0.72) * spec * 0.48 + uRimColor * rim * 1.48;
+
+    // Glowing weakspot eye / core embers on upper torso/head facing forward
+    float coreSpot = smoothstep(0.22, 0.78, vLocalPos.y) * smoothstep(0.12, 0.58, vLocalPos.z + 0.22);
+    col += uRimColor * coreSpot * (0.42 + 0.48 * uTelegraph);
 
     // Glowing molten magma cracks as HP drops
     float dmg = 1.0 - clamp(uHpRatio, 0.0, 1.0);
@@ -718,8 +731,11 @@ uniform sampler2D uBloom;
 uniform vec2 uTexelSize;
 uniform float uBloomStrength;
 uniform float uHdrEnabled;
+uniform float uTime;
 uniform float uShockwave;
 uniform float uAberration;
+uniform float uCriticalHealth;
+uniform float uDamageDistort;
 uniform float uSpeedPulse;
 uniform float uDamageFlash;
 uniform float uPerfectDash;
@@ -740,6 +756,10 @@ float grain(vec2 uv) {
     return fract(sin(dot(uv * 1024.0, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
 }
 
+float hash1(float n) {
+    return fract(sin(n) * 43758.5453123);
+}
+
 vec3 sampleFxaa(vec2 uv) {
     vec3 cM = texture(uScene, uv).rgb;
     if (uFxaa < 0.5) return cM;
@@ -758,16 +778,53 @@ void main() {
     vec2 center = vUv - 0.5;
     float dist = length(center);
     vec2 dir = dist > 0.0001 ? center / dist : vec2(0.0);
+    float edgeMask = smoothstep(0.24, 0.85, dist);
+    float outerMask = smoothstep(0.14, 0.78, dist);
 
+    // Double-beat systolic/diastolic heartbeat waveform (~1.15 Hz) during critical health
+    float beatPhase = fract(uTime * 1.15);
+    float b1 = max(0.0, 1.0 - abs(beatPhase - 0.14) * 9.0);
+    float b2 = max(0.0, 1.0 - abs(beatPhase - 0.34) * 11.0);
+    float hb = b1 * b1 + 0.65 * b2 * b2;
+    float critPulse = uCriticalHealth * (0.28 + 0.72 * hb);
+
+    // Radial shockwave + critical heartbeat barrel warp + peripheral wobble
     float waveOffset = uShockwave * 0.018 * sin(dist * 26.0 - (1.0 - uShockwave) * 14.0) * (1.0 - dist);
-    vec2 uv = clamp(vUv + dir * waveOffset, 0.001, 0.999);
+    float barrelWarp = (critPulse * 0.032 + uDamageDistort * 0.048) * dist * dist;
+    float critRipple = critPulse * 0.0055 * sin(dist * 18.0 - uTime * 9.0) * outerMask;
 
-    float ca = (uAberration * 0.007 + uSpeedPulse * 0.003 + uPerfectDash * 0.0035) * dist;
+    // Edge-weighted horizontal signal-tear distortion during heavy damage hits
+    float sliceId = floor(vUv.y * 28.0 + uTime * 3.0);
+    float sliceNoise = hash1(sliceId + floor(uTime * 22.0) * 17.3) - 0.5;
+    float sliceMask = step(0.62, hash1(sliceId * 3.17 + floor(uTime * 18.0) * 9.1));
+    float tearX = sliceNoise * sliceMask * uDamageDistort * uDamageDistort * 0.032 * outerMask;
+
+    vec2 uv = clamp(vUv + dir * (waveOffset + barrelWarp + critRipple) + vec2(tearX, 0.0), 0.001, 0.999);
+
+    // Dynamic spectral chromatic aberration (clean center crosshair, strong edges)
+    float caBase = uAberration * 0.0075
+                 + uDamageDistort * 0.0145
+                 + critPulse * 0.0095
+                 + uSpeedPulse * 0.003
+                 + uPerfectDash * 0.0035;
+    float ca = caBase * (0.35 + 1.15 * dist) * dist;
+    vec2 caDir = dir + vec2(tearX * 4.5, 0.0);
+
     vec3 col;
-    if (ca > 0.0003) {
-        col.r = sampleFxaa(clamp(uv + dir * ca, 0.001, 0.999)).r;
+    if (ca > 0.0022) {
+        // 5-tap spectral dispersion during heavy hits / critical health for rich prism fringing
+        vec3 cR  = sampleFxaa(clamp(uv + caDir * (ca * 1.35), 0.001, 0.999));
+        vec3 cRO = sampleFxaa(clamp(uv + caDir * (ca * 0.65), 0.001, 0.999));
+        vec3 cG  = sampleFxaa(uv);
+        vec3 cCB = sampleFxaa(clamp(uv - caDir * (ca * 0.65), 0.001, 0.999));
+        vec3 cB  = sampleFxaa(clamp(uv - caDir * (ca * 1.35), 0.001, 0.999));
+        col.r = cR.r * 0.68 + cRO.r * 0.32;
+        col.g = cG.g * 0.60 + (cRO.g + cCB.g) * 0.20;
+        col.b = cB.b * 0.68 + cCB.b * 0.32;
+    } else if (ca > 0.0003) {
+        col.r = sampleFxaa(clamp(uv + caDir * ca, 0.001, 0.999)).r;
         col.g = sampleFxaa(uv).g;
-        col.b = sampleFxaa(clamp(uv - dir * ca, 0.001, 0.999)).b;
+        col.b = sampleFxaa(clamp(uv - caDir * ca, 0.001, 0.999)).b;
     } else {
         col = sampleFxaa(uv);
     }
@@ -782,18 +839,24 @@ void main() {
         col = clamp((col * 0.92) / (col * 0.92 + vec3(1.0)), 0.0, 1.0);
     }
 
-    // Deep obsidian vignette framing the arena action
-    float vig = smoothstep(0.92, 0.22, dist);
-    col *= mix(0.46, 1.0, vig);
-    float edgeMask = smoothstep(0.24, 0.85, dist);
-    col = mix(col, col + vec3(0.55, 0.04, 0.05), uDamageFlash * edgeMask);
+    // Brief peripheral desaturation on heavy damage / critical health to amplify crimson contrast
+    float desatAmt = clamp((uDamageDistort * 0.45 + critPulse * 0.28) * edgeMask, 0.0, 0.55);
+    float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
+    col = mix(col, vec3(luma), desatAmt);
+
+    // Deep obsidian vignette framing the arena action (tightens subtly on critical heartbeat)
+    float vig = smoothstep(0.92 - critPulse * 0.14, 0.22 - critPulse * 0.04, dist);
+    col *= mix(0.46 - critPulse * 0.10, 1.0, vig);
+    float flashStrength = max(uDamageFlash, critPulse * 0.62);
+    col = mix(col, col + vec3(0.58, 0.035, 0.045), flashStrength * edgeMask);
+    col += vec3(0.18, 0.015, 0.025) * uDamageDistort * outerMask;
     col += vec3(0.14, 0.07, 0.05) * uSpeedPulse * smoothstep(0.38, 0.85, dist);
     col += vec3(0.08, 0.45, 0.52) * uPerfectDash * edgeMask * 0.65;
     col += vec3(0.42, 0.14, 0.28) * uParryFlash * edgeMask * 0.60;
 
     // Single linear -> sRGB gamma + subtle film grain against banding
     col = pow(clamp(col, 0.0, 1.0), vec3(1.0 / 2.2));
-    col = clamp(col + grain(vUv) * 0.011, 0.0, 1.0);
+    col = clamp(col + grain(vUv) * (0.011 + uDamageDistort * 0.018), 0.0, 1.0);
 
     if (uGrayscale > 0.5) {
         float g = dot(col, vec3(0.2126, 0.7152, 0.0722));

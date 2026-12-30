@@ -16,10 +16,12 @@
     <string name="result_rematch">REWANŻ</string>
     <string name="btn_bell">DZWON</string>
     <string name="btn_ult">ULT</string>
+    <string name="btn_alt">ALT</string>
     <string name="btn_dash">ZRYW</string>
     <string name="btn_fire">OGIEŃ</string>
     <string name="btn_jump">SKOK</string>
     <string name="btn_back">WSTECZ</string>
+    <string name="menu_guide">INSTRUKCJA</string>
     <string name="opt_tab_graphics">OBRAZ</string>
     <string name="opt_tab_gameplay">ROZGRYWKA</string>
     <string name="opt_tab_audio">AUDIO</string>
@@ -44,6 +46,7 @@
     <string name="codex_hint">Przeciągnij, aby obrócić model 3D</string>
     <string name="cd_bell">Uderz w Dzwon pod katedrą</string>
     <string name="cd_ult">Aktywuj zdolność specjalną ULT</string>
+    <string name="cd_alt">Aktywuj alternatywny strzał broni</string>
     <string name="cd_dash">Wykonaj zryw</string>
     <string name="cd_fire">Strzelaj</string>
     <string name="cd_jump">Skocz</string>

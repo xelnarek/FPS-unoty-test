@@ -218,12 +218,16 @@ class ProfileStore(private val context: Context) {
                 put("aimAssist", s.aimAssist)
                 put("threatArc", s.threatArc)
                 put("sensitivity", s.sensitivity.toDouble())
+                put("baseFovDeg", s.baseFovDeg.toDouble())
+                put("autoFire", s.autoFire)
                 put("gyroEnabled", s.gyroEnabled)
                 put("gyroSensitivity", s.gyroSensitivity.toDouble())
                 put("cathedralVoices", s.cathedralVoices)
+                put("narratorEnabled", s.narratorEnabled)
                 put("sfxVolume", s.sfxVolume.toDouble())
                 put("droneVolume", s.droneVolume.toDouble())
                 put("selectedClass", s.selectedClass.name)
+                put("selectedWeaponId", s.selectedWeaponId)
             })
         }.toString()
     }
@@ -279,12 +283,16 @@ class ProfileStore(private val context: Context) {
                 aimAssist = sObj.optBoolean("aimAssist", true),
                 threatArc = sObj.optBoolean("threatArc", true),
                 sensitivity = sObj.optDouble("sensitivity", 1.0).toFloat().coerceIn(0.35f, 2.5f),
+                baseFovDeg = sObj.optDouble("baseFovDeg", 104.0).toFloat().coerceIn(85f, 120f),
+                autoFire = sObj.optBoolean("autoFire", true),
                 gyroEnabled = sObj.optBoolean("gyroEnabled", false),
                 gyroSensitivity = sObj.optDouble("gyroSensitivity", 1.0).toFloat().coerceIn(0.3f, 2.5f),
                 cathedralVoices = sObj.optBoolean("cathedralVoices", true),
+                narratorEnabled = sObj.optBoolean("narratorEnabled", true),
                 sfxVolume = sObj.optDouble("sfxVolume", 0.85).toFloat().coerceIn(0f, 1f),
                 droneVolume = sObj.optDouble("droneVolume", 0.55).toFloat().coerceIn(0f, 1f),
-                selectedClass = enumOr(sObj.optString("selectedClass"), PlayerClass.WANDERER)
+                selectedClass = enumOr(sObj.optString("selectedClass"), PlayerClass.WANDERER),
+                selectedWeaponId = sObj.optInt("selectedWeaponId", -1).coerceIn(-1, 6)
             )
         } else {
             GameSettings()
