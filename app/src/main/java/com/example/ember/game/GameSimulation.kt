@@ -741,6 +741,12 @@ class GameSimulation(
         if (activeEvolutions.contains("Płomień Katedry") && activeEvolutions.contains("Zguba Kolosów")) {
             unlock("Burza Odłamków") { dmgMult *= 1.22f }
         }
+        if (activeEvolutions.contains("Instynkt Łowcy") && activeEvolutions.contains("Arsenał Reliktów")) {
+            unlock("Egzekucja Reliktów") { altFireDmgMult *= 1.18f; critBonusMult += 0.12f }
+        }
+        if (activeEvolutions.contains("Rdzeń Mrozu") && activeEvolutions.contains("Krok Fazowy")) {
+            unlock("Zimna Szczelina") { dashCooldownBase *= 0.90f; slowDurationMult *= 1.20f }
+        }
     }
 
     fun step(rawDt: Float) {
@@ -1013,8 +1019,7 @@ class GameSimulation(
         val normWishZ = if (wishLen > 0.001f) wishZ / max(1f, wishLen) else 0f
 
         val penitentHaste = if (settings.selectedClass == PlayerClass.PENITENT && shield <= 1f) 1.15f else 1f
-        val phaseStride = if (phaseStep && dashTimer > 0f) 1.18f else 1f
-        val speed = settings.selectedClass.moveSpeed * moveMult * penitentHaste * phaseStride *
+        val speed = settings.selectedClass.moveSpeed * moveMult * penitentHaste *
             (1f + (tempoMultiplier - 1f) * 0.25f) *
             (if (ultActiveTimer > 0f) 1.25f else 1f) *
             (if (frenzyTimer > 0f) 1.20f else 1f)
@@ -1047,8 +1052,9 @@ class GameSimulation(
 
         if (dashTimer > 0f) {
             dashTimer -= dt
-            vx = dashDirX * 24f
-            vz = dashDirZ * 24f
+            val dashSpeed = if (phaseStep) 27.5f else 24f
+            vx = dashDirX * dashSpeed
+            vz = dashDirZ * dashSpeed
         } else {
             val accel = if (grounded) 15f else 7.5f
             vx += (normWishX * speed - vx) * min(1f, accel * dt)
@@ -2962,7 +2968,13 @@ class GameSimulation(
                 UpgradeOption("evo_acrobat", ChoiceKind.EVOLUTION, "MOBILNOŚĆ", "Taniec Pustki", "+1 skok w powietrzu (potrójny skok)", 0xFF39D2C0, UpgradeRarity.COMMON),
                 UpgradeOption("evo_ult_surge", ChoiceKind.EVOLUTION, "ZAĆMIENIE", "Pętla Zaćmienia", "+35% ładowania ULT · dłuższe działanie", 0xFFC77DFF, UpgradeRarity.RARE),
                 UpgradeOption("evo_magnet_gold", ChoiceKind.EVOLUTION, "RELIKWIARZ", "Złoty Relikwiarz", "+35% XP · +8 j. zasięgu klejnotów", 0xFFFFC86B, UpgradeRarity.COMMON),
-                UpgradeOption("evo_berserk", ChoiceKind.EVOLUTION, "TEMPO", "Furia Krawędzi", "Tempo zwiększa obrażenia aż do +35%", 0xFFE83340, UpgradeRarity.EPIC)
+                UpgradeOption("evo_berserk", ChoiceKind.EVOLUTION, "TEMPO", "Furia Krawędzi", "Tempo zwiększa obrażenia aż do +35%", 0xFFE83340, UpgradeRarity.EPIC),
+                UpgradeOption("evo_hunter", ChoiceKind.EVOLUTION, "ŁOWCA ELIT", "Instynkt Łowcy", "+18% obrażeń w elity i bossów", 0xFFFFB703, UpgradeRarity.EPIC),
+                UpgradeOption("evo_arsenal", ChoiceKind.EVOLUTION, "ARSENAŁ", "Arsenał Reliktów", "+25% Alt-Ognia i −12% odnowienia", 0xFF2DCAD9, UpgradeRarity.RARE),
+                UpgradeOption("evo_tempest", ChoiceKind.EVOLUTION, "TEMPO", "Burza Żaru", "+13% szybkostrzelności i +8% ruchu", 0xFFE89B3C, UpgradeRarity.RARE),
+                UpgradeOption("evo_frost", ChoiceKind.EVOLUTION, "KONTROLA", "Rdzeń Mrozu", "Spowolnienia trwają o 75% dłużej", 0xFF39D2C0, UpgradeRarity.RARE),
+                UpgradeOption("evo_phase", ChoiceKind.EVOLUTION, "MOBILNOŚĆ", "Krok Fazowy", "Szybszy Zryw, +1 maks. tarcza i dłuższa niewrażliwość", 0xFFC77DFF, UpgradeRarity.EPIC),
+                UpgradeOption("evo_crit", ChoiceKind.EVOLUTION, "PRECYZJA", "Oko Egzekutora", "+12% szansy na trafienie krytyczne", 0xFFFFCF75, UpgradeRarity.RARE)
             )
         }
         activeChoices = pool.shuffled().take(3)
