@@ -1564,6 +1564,9 @@ class GameSimulation(
                 continue
             }
             count++
+            val kind = EnemyKind.entries[eKind[i]]
+            val elite = EliteAffix.entries.getOrElse(eElite[i]) { EliteAffix.NONE }
+            if (kind.isBoss) bossFound = i
             ePulsePhase[i] += dt * 3.1f * tempoMultiplier
             eHitFlash[i] = max(0f, eHitFlash[i] - dt * 6.5f)
             if (eSlowTimer[i] > 0f) {
@@ -1582,9 +1585,6 @@ class GameSimulation(
                 continue
             }
 
-            val kind = EnemyKind.entries[eKind[i]]
-            val elite = EliteAffix.entries.getOrElse(eElite[i]) { EliteAffix.NONE }
-            if (kind.isBoss) bossFound = i
             val dx = px - eX[i]
             val dz = pz - eZ[i]
             val dist = hypot(dx, dz).coerceAtLeast(0.01f)
@@ -1598,7 +1598,7 @@ class GameSimulation(
                 triggerRipple(eX[i], eZ[i], 1.8f, 0.25f, 0.22f, 1.5f)
                 shockwaveDistort = 0.8f
                 shakeMag = 0.9f
-                showSubtitle("ARCHON II FAZA  ·  ZAĆMIENIE KRWI", 2.4f)
+                showSubtitle("${kind.title.uppercase()} · FAZA II · ZAĆMIENIE KRWI", 2.4f)
                 audio.playBossRoar()
                 spawnRandomEnemy(forceElite = kind == EnemyKind.GATEKEEPER)
                 spawnRandomEnemy(forceElite = kind == EnemyKind.GATEKEEPER)
@@ -1770,6 +1770,9 @@ class GameSimulation(
                         if (activeEnemyCount < 18) spawnRandomEnemy(forceElite = true)
                     }
                 }
+                if (elite == EliteAffix.VOIDBOUND && randFloat() < 0.42f) {
+                    spawnHazard(px + (randFloat() - 0.5f) * 7f, pz + (randFloat() - 0.5f) * 7f, 1.8f, 1)
+                }
             }
 
             // Diegetic rear threat detection
@@ -1904,6 +1907,15 @@ class GameSimulation(
         val squidBonus = if (isFlyer) 1f + bestiaryTier(EnemyKind.SQUID) * 0.05f else 1f
         val bossBonus = if (isBossTarget) 1f + bestiaryTier(targetKind) * 0.07f else 1f
         val eliteBonus = if (isEliteTarget) eliteDamageMult * (if (hunterInstinct) 1.12f else 1f) else 1f
+        val eliteAffix = EliteAffix.entries.getOrElse(eElite[idx]) { EliteAffix.NONE }
+        if (!isBossTarget && eliteAffix == EliteAffix.PHASED && randFloat() < 0.09f) {
+            val away = atan2(eZ[idx] - pz, eX[idx] - px)
+            eX[idx] = (eX[idx] + cos(away) * 2.0f).coerceIn(-ARENA_RADIUS + 2f, ARENA_RADIUS - 2f)
+            eZ[idx] = (eZ[idx] + sin(away) * 2.0f).coerceIn(-ARENA_RADIUS + 2f, ARENA_RADIUS - 2f)
+            spawnBurst(eX[idx], eY[idx], eZ[idx], 7, 0.25f, 1.1f, 1.65f, 4.5f)
+            return
+        }
+        val armorTaken = if (isEliteTarget && eliteAffix == EliteAffix.ARMORED) 0.64f else if (isEliteTarget && eliteAffix == EliteAffix.VOIDBOUND) 0.82f else 1f
         val rolledCrit = isCrit || randFloat() < critChance
         val oracleCritBonus = bestiaryTier(EnemyKind.ORACLE) * 0.05f
 
@@ -1911,7 +1923,7 @@ class GameSimulation(
             (if (settings.selectedClass == PlayerClass.LANCER) 2.0f else 1.38f) + oracleCritBonus
         } else 1f
         val execMult = if (executeLowHp && eHp[idx] < eMaxHp[idx] * 0.22f) 1.55f else 1f
-        val finalDmg = baseAmount * critMult * execMult * squidBonus * bossBonus * eliteBonus
+        val finalDmg = baseAmount * critMult * execMult * squidBonus * bossBonus * eliteBonus * armorTaken
         eHp[idx] -= finalDmg
         eHitFlash[idx] = 1f
         hitMarker = 1f
@@ -1975,6 +1987,13 @@ class GameSimulation(
                 }
             } else if (isElite) {
                 elitesKilled++
+                if (EliteAffix.entries.getOrElse(eElite[idx]) { EliteAffix.NONE } == EliteAffix.BROOD) {
+                    if (activeEnemyCount < MAX_ENEMIES - 2) {
+                        spawnRandomEnemy(forceElite = false)
+                        spawnRandomEnemy(forceElite = false)
+                        showSubtitle("ROJOWA ELITA · OSTATNI WYLĘG", 1.6f)
+                    }
+                }
                 hitstopTimer = max(hitstopTimer, 0.045f)
                 shakeMag = max(shakeMag, 0.72f)
                 weaponRecoil = max(weaponRecoil, 1.0f)
@@ -2188,7 +2207,13 @@ class GameSimulation(
                 UpgradeOption("evo_venom", ChoiceKind.EVOLUTION, "EWOLUCJA", "Żądło Pustki", "Egzekucja (+55% poniżej 22% HP)", 0xFFE83340),
                 UpgradeOption("evo_spark", ChoiceKind.EVOLUTION, "EWOLUCJA", "Grzmot Serii", "Łańcuchowy przeskok iskry przy krycie", 0xFF39D2C0),
                 UpgradeOption("evo_eclipse", ChoiceKind.EVOLUTION, "EWOLUCJA", "Sfera Zaćmienia", "+35% XP z klejnotów · +6 j. magnes", 0xFFC77DFF),
-                UpgradeOption("evo_bastion", ChoiceKind.EVOLUTION, "EWOLUCJA", "Korona Bazaltu", "Dzwon odnawia +1 tarczę · +1 maks.", 0xFF2DCAD9)
+                UpgradeOption("evo_bastion", ChoiceKind.EVOLUTION, "EWOLUCJA", "Korona Bazaltu", "Dzwon odnawia +1 tarczę · +1 maks.", 0xFF2DCAD9),
+                UpgradeOption("evo_hunter", ChoiceKind.EVOLUTION, "EWOLUCJA", "Instynkt Łowcy", "+32% obrażeń w elity · łatwiej rozrywać pancerz", 0xFFFFB703),
+                UpgradeOption("evo_arsenal", ChoiceKind.EVOLUTION, "EWOLUCJA", "Arsenał Reliktów", "+38% mocy alt-strzału · −12% odnowienia", 0xFF39D2C0),
+                UpgradeOption("evo_tempest", ChoiceKind.EVOLUTION, "EWOLUCJA", "Burza Żaru", "+13% szybkostrzelność · +8% ruch", 0xFFE89B3C),
+                UpgradeOption("evo_frost", ChoiceKind.EVOLUTION, "EWOLUCJA", "Rdzeń Mrozu", "Dłuższe spowolnienie trafionych celów", 0xFF65C8FF),
+                UpgradeOption("evo_phase", ChoiceKind.EVOLUTION, "EWOLUCJA", "Krok Fazowy", "−22% odnowienia zrywu · +1 tarcza", 0xFF39D2C0),
+                UpgradeOption("evo_crit", ChoiceKind.EVOLUTION, "EWOLUCJA", "Oko Egzekutora", "+13% szansy na trafienie krytyczne", 0xFFFFCF75)
             )
         }
         activeChoices = pool.shuffled().take(3)
