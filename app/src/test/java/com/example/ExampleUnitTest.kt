@@ -21,10 +21,10 @@ class ExampleUnitTest {
         assertEquals(7, PlayerClass.entries.size)
         assertTrue(WeaponDef.entries.all { it.altFireName.isNotBlank() && it.altFireCooldown > 1f })
 
-        assertEquals(13, EnemyKind.entries.size)
+        assertEquals(18, EnemyKind.entries.size)
         assertEquals(3, EnemyKind.entries.count { it.isMiniBoss })
-        assertEquals(1, EnemyKind.entries.count { it.isBoss })
-        assertEquals(9, EnemyKind.entries.count { !it.isMiniBoss && !it.isBoss })
+        assertEquals(2, EnemyKind.entries.count { it.isBoss })
+        assertEquals(13, EnemyKind.entries.count { !it.isMiniBoss && !it.isBoss })
         assertEquals(12, Artifact.entries.size)
         assertTrue(ArenaMutator.entries.size >= 5)
 
