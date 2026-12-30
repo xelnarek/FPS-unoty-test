@@ -24,6 +24,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Verify latest main is included
+        run: |
+          git fetch origin main
+          git merge-base --is-ancestor origin/main HEAD
+
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
