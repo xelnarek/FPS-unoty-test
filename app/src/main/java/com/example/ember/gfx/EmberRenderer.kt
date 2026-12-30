@@ -1299,6 +1299,35 @@ class EmberRenderer(
                 GLES30.glUniform3f(en.loc("uRimColor"), 1.45f, 0.55f, 2.05f)
                 lib.inquisitor.draw()
             }
+            EnemyKind.SAPPER.id -> {
+                Matrix.scaleM(modelM, 0, 0.72f, 0.72f, 0.72f)
+                GLES30.glUniformMatrix4fv(en.loc("uModel"), 1, false, modelM, 0)
+                GLES30.glUniform3f(en.loc("uBaseColor"), 0.16f, 0.20f, 0.22f)
+                GLES30.glUniform3f(en.loc("uRimColor"), 0.82f, 1.65f, 1.80f)
+                lib.sapper.draw()
+            }
+            EnemyKind.MORTAR.id -> {
+                GLES30.glUniform3f(en.loc("uBaseColor"), 0.22f, 0.18f, 0.12f)
+                GLES30.glUniform3f(en.loc("uRimColor"), 2.1f, 1.02f, 0.24f)
+                lib.mortar.draw()
+            }
+            EnemyKind.RIFTWEAVER.id -> {
+                GLES30.glUniform3f(en.loc("uBaseColor"), 0.15f, 0.08f, 0.28f)
+                GLES30.glUniform3f(en.loc("uRimColor"), 1.22f, 0.35f, 2.55f)
+                lib.riftweaver.draw()
+            }
+            EnemyKind.HARPOONER.id -> {
+                GLES30.glUniform3f(en.loc("uBaseColor"), 0.18f, 0.20f, 0.24f)
+                GLES30.glUniform3f(en.loc("uRimColor"), 0.62f, 1.72f, 2.15f)
+                lib.harpooner.draw()
+            }
+            EnemyKind.GATEKEEPER.id -> {
+                Matrix.scaleM(modelM, 0, 0.58f, 0.58f, 0.58f)
+                GLES30.glUniformMatrix4fv(en.loc("uModel"), 1, false, modelM, 0)
+                GLES30.glUniform3f(en.loc("uBaseColor"), 0.12f, 0.18f, 0.20f)
+                GLES30.glUniform3f(en.loc("uRimColor"), 0.42f, 1.85f, 2.45f)
+                lib.gatekeeper.draw()
+            }
             else -> {
                 Matrix.scaleM(modelM, 0, 0.55f, 0.55f, 0.55f)
                 GLES30.glUniformMatrix4fv(en.loc("uModel"), 1, false, modelM, 0)
