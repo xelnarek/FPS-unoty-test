@@ -30,7 +30,7 @@ enum class QualityPreset(
     LOW("Low", 0.72f, 0, 1, 0, false, 180, 256, 2f),
     MEDIUM("Medium", 0.85f, 512, 2, 2, false, 360, 512, 4f),
     HIGH("High", 1.0f, 1024, 4, 3, true, 640, 512, 8f),
-    ULTRA("Ultra", 1.0f, 2048, 6, 4, true, 960, 1024, 16f)
+    ULTRA("Ultra", 1.0f, 2048, 6, 4, true, 960, 512, 16f)
 }
 
 enum class FpsCap(val label: String, val fps: Int) {

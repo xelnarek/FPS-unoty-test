@@ -98,6 +98,13 @@ class EmberRenderer(
     private val rippleColsFlat = FloatArray(12)
     private val decalsFlat = FloatArray(64)
 
+    // Async procedural texture state (keeps Frame 0 < 50ms for SurfaceSyncGroup)
+    @Volatile private var pendingRawTextures: RawPbrTextures? = null
+    @Volatile private var pendingTexSize = 0
+    @Volatile private var bakingInFlight = false
+    private var firstFramesLeft = 3
+    private var programInitStep = 0
+
     // Timing & FPS cap
     private var lastFrameNs = 0L
     private var fpsAccum = 0
@@ -110,25 +117,29 @@ class EmberRenderer(
 
         meshes = MeshLibrary()
         currentPreset = sim.settings.quality
-        textures = ProceduralTextures.bakeAll(currentPreset.textureSize, currentPreset.anisoTarget)
-        bakedTexSize = currentPreset.textureSize
+        // Upload instant 4x4 placeholder so Frame 0 completes immediately without SurfaceSyncGroup timeout
+        textures = ProceduralTextures.bakePlaceholder()
+        bakedTexSize = 0
+        scheduleTextureBake(currentPreset.textureSize)
 
-        // Warmup all GLSL programs upfront (zero hitches on first Bell / ULT!)
-        progShadow = GlProgram(ShaderSources.SHADOW_VS, ShaderSources.SHADOW_FS)
-        progSky = GlProgram(ShaderSources.SKY_VS, ShaderSources.SKY_FS)
-        progFloor = GlProgram(ShaderSources.FLOOR_VS, ShaderSources.FLOOR_FS)
-        progArena = GlProgram(ShaderSources.ARENA_VS, ShaderSources.ARENA_FS)
-        progEnemy = GlProgram(ShaderSources.ENEMY_VS, ShaderSources.ENEMY_FS)
-        progWeapon = GlProgram(ShaderSources.WEAPON_VS, ShaderSources.WEAPON_FS)
-        progEmissive = GlProgram(ShaderSources.EMISSIVE_VS, ShaderSources.EMISSIVE_FS)
-        progShaft = GlProgram(ShaderSources.SHAFT_VS, ShaderSources.SHAFT_FS)
-        progBloomExtract = GlProgram(ShaderSources.QUAD_VS, ShaderSources.BLOOM_EXTRACT_FS)
-        progBloomBlur = GlProgram(ShaderSources.QUAD_VS, ShaderSources.BLOOM_BLUR_FS)
-        progComposite = GlProgram(ShaderSources.QUAD_VS, ShaderSources.COMPOSITE_ACES_FS)
+        // Defer GLSL program compilation until after Frame 0 swaps so SurfaceSyncGroup never times out
+        progShadow = null
+        progSky = null
+        progFloor = null
+        progArena = null
+        progEnemy = null
+        progWeapon = null
+        progEmissive = null
+        progShaft = null
+        progBloomExtract = null
+        progBloomBlur = null
+        progComposite = null
+        programInitStep = 0
 
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
         GLES30.glEnable(GLES30.GL_CULL_FACE)
         GLES30.glCullFace(GLES30.GL_BACK)
+        firstFramesLeft = 3
         lastFrameNs = System.nanoTime()
     }
 
@@ -143,6 +154,35 @@ class EmberRenderer(
         val dt = ((nowNs - lastFrameNs) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
         lastFrameNs = nowNs
 
+        // Guarantee Frame 0 swaps instantaneously to avoid SurfaceSyncGroup 1000ms timeout
+        if (firstFramesLeft == 3) {
+            firstFramesLeft = 2
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+            GLES30.glViewport(0, 0, screenW, screenH)
+            GLES30.glClearColor(0.028f, 0.035f, 0.058f, 1f)
+            GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
+            return
+        }
+
+        // Incrementally compile GLSL programs across subsequent frames so no single frame stalls
+        if (programInitStep < 11) {
+            compileNextPrograms(2)
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+            GLES30.glViewport(0, 0, screenW, screenH)
+            GLES30.glClearColor(0.028f, 0.035f, 0.058f, 1f)
+            GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
+            return
+        }
+
+        // Apply async baked PBR textures once ready (single fast GL upload)
+        val readyRaw = pendingRawTextures
+        if (readyRaw != null) {
+            pendingRawTextures = null
+            textures?.release()
+            textures = ProceduralTextures.upload(readyRaw, currentPreset.anisoTarget)
+            bakedTexSize = pendingTexSize
+        }
+
         // Check dynamic quality/resolution changes
         val s = sim.settings
         if (s.quality != currentPreset || s.autoResolution != currentAutoRes) {
@@ -150,9 +190,7 @@ class EmberRenderer(
             currentAutoRes = s.autoResolution
             rebuildRenderTargets()
             if (bakedTexSize != currentPreset.textureSize) {
-                textures?.release()
-                textures = ProceduralTextures.bakeAll(currentPreset.textureSize, currentPreset.anisoTarget)
-                bakedTexSize = currentPreset.textureSize
+                scheduleTextureBake(currentPreset.textureSize)
             }
         }
 
@@ -295,15 +333,57 @@ class EmberRenderer(
             onSnapshot(sim.buildSnapshot(fpsEstimate, sim.settings.hdrEnabled && hasFloatBuffer))
         }
 
-        // Respect user FPS limit (battery / thermal control)
-        val cap = sim.settings.fpsCap.fps
-        if (cap > 0) {
-            val targetNs = 1_000_000_000L / cap
-            val elapsed = System.nanoTime() - nowNs
-            val remainMs = (targetNs - elapsed) / 1_000_000L
-            if (remainMs > 1L) {
-                runCatching { Thread.sleep(remainMs) }
+        // Respect user FPS limit (skip sleep on first frames so SurfaceSyncGroup finishes instantly)
+        if (firstFramesLeft > 0) {
+            firstFramesLeft--
+        } else {
+            val cap = sim.settings.fpsCap.fps
+            if (cap > 0) {
+                val targetNs = 1_000_000_000L / cap
+                val elapsed = System.nanoTime() - nowNs
+                val remainMs = (targetNs - elapsed) / 1_000_000L
+                if (remainMs > 1L) {
+                    runCatching { Thread.sleep(remainMs) }
+                }
             }
+        }
+    }
+
+    private fun compileNextPrograms(count: Int) {
+        repeat(count) {
+            when (programInitStep) {
+                0 -> progShadow = GlProgram(ShaderSources.SHADOW_VS, ShaderSources.SHADOW_FS)
+                1 -> progSky = GlProgram(ShaderSources.SKY_VS, ShaderSources.SKY_FS)
+                2 -> progFloor = GlProgram(ShaderSources.FLOOR_VS, ShaderSources.FLOOR_FS)
+                3 -> progArena = GlProgram(ShaderSources.ARENA_VS, ShaderSources.ARENA_FS)
+                4 -> progEnemy = GlProgram(ShaderSources.ENEMY_VS, ShaderSources.ENEMY_FS)
+                5 -> progWeapon = GlProgram(ShaderSources.WEAPON_VS, ShaderSources.WEAPON_FS)
+                6 -> progEmissive = GlProgram(ShaderSources.EMISSIVE_VS, ShaderSources.EMISSIVE_FS)
+                7 -> progShaft = GlProgram(ShaderSources.SHAFT_VS, ShaderSources.SHAFT_FS)
+                8 -> progBloomExtract = GlProgram(ShaderSources.QUAD_VS, ShaderSources.BLOOM_EXTRACT_FS)
+                9 -> progBloomBlur = GlProgram(ShaderSources.QUAD_VS, ShaderSources.BLOOM_BLUR_FS)
+                10 -> progComposite = GlProgram(ShaderSources.QUAD_VS, ShaderSources.COMPOSITE_ACES_FS)
+                else -> return
+            }
+            programInitStep++
+        }
+    }
+
+    private fun scheduleTextureBake(targetSize: Int) {
+        if (bakingInFlight) return
+        bakingInFlight = true
+        Thread({
+            try {
+                val raw = ProceduralTextures.generateCpu(targetSize)
+                pendingTexSize = targetSize
+                pendingRawTextures = raw
+            } finally {
+                bakingInFlight = false
+            }
+        }, "EmberTexBake").apply {
+            priority = Thread.NORM_PRIORITY - 1
+            isDaemon = true
+            start()
         }
     }
 

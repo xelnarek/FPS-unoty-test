@@ -25,20 +25,48 @@ data class PbrTextureSet(
     }
 }
 
+data class RawPbrTextures(
+    val size: Int,
+    val detailSize: Int,
+    val basaltAlbedo: ByteArray,
+    val basaltNormal: ByteArray,
+    val basaltRough: ByteArray,
+    val bronzeAlbedo: ByteArray,
+    val bronzeNormal: ByteArray,
+    val detailNormal: ByteArray
+)
+
 object ProceduralTextures {
 
     private const val GL_TEXTURE_MAX_ANISOTROPY_EXT = 0x84FE
     private const val GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT = 0x84FF
 
-    fun bakeAll(size: Int, anisoTarget: Float): PbrTextureSet {
-        val clampedSize = size.coerceIn(128, 1024)
-        val hasAniso = GLES30.glGetString(GLES30.GL_EXTENSIONS)
-            ?.contains("GL_EXT_texture_filter_anisotropic") == true
-        val maxAniso = if (hasAniso) {
-            val out = FloatArray(1)
-            GLES30.glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, out, 0)
-            min(anisoTarget, out[0].coerceAtLeast(1f))
-        } else 1f
+    /** Ultra-fast 4x4 placeholder uploaded in < 0.5ms so Frame 0 satisfies SurfaceSyncGroup instantly. */
+    fun bakePlaceholder(): PbrTextureSet {
+        fun solid(r: Int, g: Int, b: Int, a: Int = 255): Int {
+            val px = ByteArray(4 * 4 * 4)
+            for (i in 0 until 16) {
+                px[i * 4] = r.toByte()
+                px[i * 4 + 1] = g.toByte()
+                px[i * 4 + 2] = b.toByte()
+                px[i * 4 + 3] = a.toByte()
+            }
+            return uploadRgba(px, 4, false, 1f)
+        }
+        return PbrTextureSet(
+            basaltAlbedo = solid(26, 29, 38),
+            basaltNormalHeight = solid(128, 128, 255, 160),
+            basaltRoughness = solid(110, 0, 220),
+            bronzeAlbedo = solid(86, 62, 42, 120),
+            bronzeNormalHeight = solid(128, 128, 255, 160),
+            detailNormal = solid(128, 128, 255, 128)
+        )
+    }
+
+    /** Pure CPU PBR synthesis safe to execute on a background thread (zero GL calls). */
+    fun generateCpu(size: Int): RawPbrTextures {
+        val clampedSize = size.coerceIn(128, 512)
+        val detailSize = (clampedSize / 2).coerceIn(128, 256)
 
         val basaltHeight = FloatArray(clampedSize * clampedSize)
         val basaltAlbedoBytes = ByteArray(clampedSize * clampedSize * 4)
@@ -47,7 +75,6 @@ object ProceduralTextures {
         val bronzeHeight = FloatArray(clampedSize * clampedSize)
         val bronzeAlbedoBytes = ByteArray(clampedSize * clampedSize * 4)
 
-        val detailSize = (clampedSize / 2).coerceIn(128, 512)
         val detailHeight = FloatArray(detailSize * detailSize)
 
         for (y in 0 until clampedSize) {
@@ -56,42 +83,33 @@ object ProceduralTextures {
                 val u = x.toFloat() / clampedSize
                 val idx = y * clampedSize + x
 
-                // Tileable multi-octave stone + Voronoi fracture cracks
-                val n1 = tileableFbm(u, v, 6f, 4)
+                val n1 = tileableFbm(u, v, 6f, 3)
                 val crackDist = tileableVoronoiEdge(u, v, 5f)
                 val crackMask = (1f - (crackDist / 0.14f).coerceIn(0f, 1f))
-                val fine = tileableFbm(u, v, 18f, 3)
+                val fine = tileableFbm(u, v, 16f, 2)
 
-                // Wet basalt slab height: cracks dip deeply for parallax occlusion
                 val h = (0.58f + n1 * 0.24f + fine * 0.08f - crackMask * 0.62f).coerceIn(0f, 1f)
                 basaltHeight[idx] = h
 
-                // Cool obsidian-basalt albedo with subtle warm mineral flecks
                 val slabTint = 0.085f + n1 * 0.075f - crackMask * 0.055f
                 val mineral = ((fine - 0.55f).coerceAtLeast(0f)) * 0.08f
-                val r = ((slabTint + mineral * 0.9f) * 255f).toInt().coerceIn(8, 255)
-                val g = ((slabTint * 1.03f + mineral * 0.72f) * 255f).toInt().coerceIn(10, 255)
-                val b = ((slabTint * 1.18f + mineral * 0.5f) * 255f).toInt().coerceIn(14, 255)
                 val o = idx * 4
-                basaltAlbedoBytes[o] = r.toByte()
-                basaltAlbedoBytes[o + 1] = g.toByte()
-                basaltAlbedoBytes[o + 2] = b.toByte()
+                basaltAlbedoBytes[o] = ((slabTint + mineral * 0.9f) * 255f).toInt().coerceIn(8, 255).toByte()
+                basaltAlbedoBytes[o + 1] = ((slabTint * 1.03f + mineral * 0.72f) * 255f).toInt().coerceIn(10, 255).toByte()
+                basaltAlbedoBytes[o + 2] = ((slabTint * 1.18f + mineral * 0.5f) * 255f).toInt().coerceIn(14, 255).toByte()
                 basaltAlbedoBytes[o + 3] = 255.toByte()
 
-                // Puddle wet roughness: low roughness in puddles, rougher on ridges
-                val puddle = tileableFbm(u + 0.31f, v + 0.17f, 3f, 3)
+                val puddle = tileableFbm(u + 0.31f, v + 0.17f, 3f, 2)
                 val rough = if (puddle > 0.52f && crackMask < 0.25f) {
                     (0.14f + (1f - puddle) * 0.22f)
                 } else {
                     (0.46f + fine * 0.28f + crackMask * 0.18f)
                 }.coerceIn(0.1f, 0.95f)
-                val rb = (rough * 255f).toInt().toByte()
-                basaltRoughBytes[o] = rb
-                basaltRoughBytes[o + 1] = (if (crackMask > 0.55f) 255 else 0).toByte() // ember crack mask
-                basaltRoughBytes[o + 2] = ((1f - crackMask) * 255f).toInt().toByte() // AO
+                basaltRoughBytes[o] = (rough * 255f).toInt().toByte()
+                basaltRoughBytes[o + 1] = (if (crackMask > 0.55f) 255 else 0).toByte()
+                basaltRoughBytes[o + 2] = ((1f - crackMask) * 255f).toInt().toByte()
                 basaltRoughBytes[o + 3] = 255.toByte()
 
-                // Patinated brutalist bronze plates with rivets
                 val plateU = (u * 4f) % 1f
                 val plateV = (v * 4f) % 1f
                 val edgeDist = min(min(plateU, 1f - plateU), min(plateV, 1f - plateV))
@@ -99,7 +117,7 @@ object ProceduralTextures {
                 val rx = min(absDist(plateU, 0.12f), absDist(plateU, 0.88f))
                 val ry = min(absDist(plateV, 0.12f), absDist(plateV, 0.88f))
                 val rivet = if (sqrt(rx * rx + ry * ry) < 0.045f) 0.22f else 0f
-                val wear = tileableFbm(u + 0.11f, v + 0.57f, 10f, 3)
+                val wear = tileableFbm(u + 0.11f, v + 0.57f, 10f, 2)
                 val patina = ((wear - 0.56f).coerceAtLeast(0f) * 2.2f + seam * 0.5f).coerceIn(0f, 1f)
 
                 bronzeHeight[idx] = (0.6f + wear * 0.18f + rivet - seam * 0.45f).coerceIn(0f, 1f)
@@ -109,32 +127,49 @@ object ProceduralTextures {
                 bronzeAlbedoBytes[o] = (br * 255f).toInt().toByte()
                 bronzeAlbedoBytes[o + 1] = (bg * 255f).toInt().toByte()
                 bronzeAlbedoBytes[o + 2] = (bb * 255f).toInt().toByte()
-                bronzeAlbedoBytes[o + 3] = (255f * (0.28f + wear * 0.35f)).toInt().toByte() // roughness in A
+                bronzeAlbedoBytes[o + 3] = (255f * (0.28f + wear * 0.35f)).toInt().toByte()
             }
         }
 
-        // High-frequency micro-detail normal heightfield (sharp up close!)
         for (y in 0 until detailSize) {
             val v = y.toFloat() / detailSize
             for (x in 0 until detailSize) {
                 val u = x.toFloat() / detailSize
-                val g1 = tileableFbm(u, v, 14f, 3)
+                val g1 = tileableFbm(u, v, 14f, 2)
                 val g2 = tileableVoronoiEdge(u + 0.4f, v + 0.2f, 11f)
                 detailHeight[y * detailSize + x] = (g1 * 0.72f + g2 * 0.28f).coerceIn(0f, 1f)
             }
         }
 
-        val basaltNormalBytes = buildNormalHeightBytes(basaltHeight, clampedSize, 3.6f)
-        val bronzeNormalBytes = buildNormalHeightBytes(bronzeHeight, clampedSize, 2.8f)
-        val detailNormalBytes = buildNormalHeightBytes(detailHeight, detailSize, 4.2f)
+        return RawPbrTextures(
+            size = clampedSize,
+            detailSize = detailSize,
+            basaltAlbedo = basaltAlbedoBytes,
+            basaltNormal = buildNormalHeightBytes(basaltHeight, clampedSize, 3.6f),
+            basaltRough = basaltRoughBytes,
+            bronzeAlbedo = bronzeAlbedoBytes,
+            bronzeNormal = buildNormalHeightBytes(bronzeHeight, clampedSize, 2.8f),
+            detailNormal = buildNormalHeightBytes(detailHeight, detailSize, 4.2f)
+        )
+    }
+
+    /** Fast GL-thread upload of pre-generated CPU textures with mipmaps & anisotropy. */
+    fun upload(raw: RawPbrTextures, anisoTarget: Float): PbrTextureSet {
+        val hasAniso = GLES30.glGetString(GLES30.GL_EXTENSIONS)
+            ?.contains("GL_EXT_texture_filter_anisotropic") == true
+        val maxAniso = if (hasAniso) {
+            val out = FloatArray(1)
+            GLES30.glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, out, 0)
+            min(anisoTarget, out[0].coerceAtLeast(1f))
+        } else 1f
 
         return PbrTextureSet(
-            basaltAlbedo = uploadRgba(basaltAlbedoBytes, clampedSize, hasAniso, maxAniso),
-            basaltNormalHeight = uploadRgba(basaltNormalBytes, clampedSize, hasAniso, maxAniso),
-            basaltRoughness = uploadRgba(basaltRoughBytes, clampedSize, hasAniso, maxAniso),
-            bronzeAlbedo = uploadRgba(bronzeAlbedoBytes, clampedSize, hasAniso, maxAniso),
-            bronzeNormalHeight = uploadRgba(bronzeNormalBytes, clampedSize, hasAniso, maxAniso),
-            detailNormal = uploadRgba(detailNormalBytes, detailSize, hasAniso, maxAniso)
+            basaltAlbedo = uploadRgba(raw.basaltAlbedo, raw.size, hasAniso, maxAniso),
+            basaltNormalHeight = uploadRgba(raw.basaltNormal, raw.size, hasAniso, maxAniso),
+            basaltRoughness = uploadRgba(raw.basaltRough, raw.size, hasAniso, maxAniso),
+            bronzeAlbedo = uploadRgba(raw.bronzeAlbedo, raw.size, hasAniso, maxAniso),
+            bronzeNormalHeight = uploadRgba(raw.bronzeNormal, raw.size, hasAniso, maxAniso),
+            detailNormal = uploadRgba(raw.detailNormal, raw.detailSize, hasAniso, maxAniso)
         )
     }
 

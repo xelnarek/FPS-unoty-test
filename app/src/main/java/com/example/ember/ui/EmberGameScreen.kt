@@ -42,9 +42,10 @@ fun EmberGameScreen() {
         }
     }
 
+    val mainHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
     val renderer = remember {
         EmberRenderer(sim) { latest ->
-            snap = latest
+            mainHandler.post { snap = latest }
         }
     }
 
