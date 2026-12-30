@@ -587,6 +587,11 @@ class EmberRenderer(
                 EnemyKind.HERALD.id -> lib.herald.draw()
                 EnemyKind.MATRIARCH.id -> lib.matriarch.draw()
                 EnemyKind.INQUISITOR.id -> lib.inquisitor.draw()
+                EnemyKind.SAPPER.id -> lib.sapper.draw()
+                EnemyKind.MORTAR.id -> lib.mortar.draw()
+                EnemyKind.RIFTWEAVER.id -> lib.riftweaver.draw()
+                EnemyKind.HARPOONER.id -> lib.harpooner.draw()
+                EnemyKind.GATEKEEPER.id -> lib.gatekeeper.draw()
                 else -> lib.archon.draw()
             }
         }
@@ -870,6 +875,7 @@ class EmberRenderer(
             val elite = EliteAffix.entries[sim.eElite[i]]
             val scale = when {
                 kind == EnemyKind.ARCHON.id -> 1.18f + if (sim.eBossPhase[i] == 2) 0.12f else 0f
+                kind == EnemyKind.GATEKEEPER.id -> 1.28f + if (sim.eBossPhase[i] == 2) 0.10f else 0f
                 kind == EnemyKind.HERALD.id || kind == EnemyKind.MATRIARCH.id || kind == EnemyKind.INQUISITOR.id -> 1.16f
                 kind == EnemyKind.JUGGERNAUT.id -> if (elite != EliteAffix.NONE) 1.22f else 1.08f
                 elite != EliteAffix.NONE -> 1.22f
@@ -896,6 +902,11 @@ class EmberRenderer(
                 EnemyKind.HERALD.id -> GLES30.glUniform3f(en.loc("uBaseColor"), 0.32f, 0.14f, 0.08f)
                 EnemyKind.MATRIARCH.id -> GLES30.glUniform3f(en.loc("uBaseColor"), 0.24f, 0.08f, 0.14f)
                 EnemyKind.INQUISITOR.id -> GLES30.glUniform3f(en.loc("uBaseColor"), 0.18f, 0.09f, 0.28f)
+                EnemyKind.SAPPER.id -> GLES30.glUniform3f(en.loc("uBaseColor"), 0.16f, 0.20f, 0.22f)
+                EnemyKind.MORTAR.id -> GLES30.glUniform3f(en.loc("uBaseColor"), 0.22f, 0.18f, 0.12f)
+                EnemyKind.RIFTWEAVER.id -> GLES30.glUniform3f(en.loc("uBaseColor"), 0.15f, 0.08f, 0.28f)
+                EnemyKind.HARPOONER.id -> GLES30.glUniform3f(en.loc("uBaseColor"), 0.18f, 0.20f, 0.24f)
+                EnemyKind.GATEKEEPER.id -> GLES30.glUniform3f(en.loc("uBaseColor"), 0.12f, 0.18f, 0.20f)
                 else -> GLES30.glUniform3f(en.loc("uBaseColor"), 0.18f, 0.08f, 0.14f)
             }
             if (kind == EnemyKind.ARCHON.id) {
@@ -903,6 +914,12 @@ class EmberRenderer(
                     GLES30.glUniform3f(en.loc("uRimColor"), 2.15f, 0.42f, 0.26f)
                 } else {
                     GLES30.glUniform3f(en.loc("uRimColor"), 1.95f, 1.32f, 0.36f)
+                }
+            } else if (kind == EnemyKind.GATEKEEPER.id) {
+                if (sim.eBossPhase[i] == 2) {
+                    GLES30.glUniform3f(en.loc("uRimColor"), 0.32f, 2.45f, 2.65f)
+                } else {
+                    GLES30.glUniform3f(en.loc("uRimColor"), 0.42f, 1.85f, 2.45f)
                 }
             } else if (elite != EliteAffix.NONE) {
                 val r = ((elite.colorHex shr 16) and 0xFF) / 255f
@@ -922,6 +939,11 @@ class EmberRenderer(
                     EnemyKind.HERALD.id -> GLES30.glUniform3f(en.loc("uRimColor"), 2.10f, 0.92f, 0.24f)
                     EnemyKind.MATRIARCH.id -> GLES30.glUniform3f(en.loc("uRimColor"), 1.85f, 0.30f, 0.55f)
                     EnemyKind.INQUISITOR.id -> GLES30.glUniform3f(en.loc("uRimColor"), 1.45f, 0.55f, 2.05f)
+                    EnemyKind.SAPPER.id -> GLES30.glUniform3f(en.loc("uRimColor"), 0.82f, 1.65f, 1.80f)
+                    EnemyKind.MORTAR.id -> GLES30.glUniform3f(en.loc("uRimColor"), 2.1f, 1.02f, 0.24f)
+                    EnemyKind.RIFTWEAVER.id -> GLES30.glUniform3f(en.loc("uRimColor"), 1.22f, 0.35f, 2.55f)
+                    EnemyKind.HARPOONER.id -> GLES30.glUniform3f(en.loc("uRimColor"), 0.62f, 1.72f, 2.15f)
+                    EnemyKind.GATEKEEPER.id -> GLES30.glUniform3f(en.loc("uRimColor"), 0.42f, 1.85f, 2.45f)
                     else -> GLES30.glUniform3f(en.loc("uRimColor"), 1.85f, 0.86f, 0.24f)
                 }
             }
@@ -945,6 +967,11 @@ class EmberRenderer(
                 EnemyKind.HERALD.id -> lib.herald.draw()
                 EnemyKind.MATRIARCH.id -> lib.matriarch.draw()
                 EnemyKind.INQUISITOR.id -> lib.inquisitor.draw()
+                EnemyKind.SAPPER.id -> lib.sapper.draw()
+                EnemyKind.MORTAR.id -> lib.mortar.draw()
+                EnemyKind.RIFTWEAVER.id -> lib.riftweaver.draw()
+                EnemyKind.HARPOONER.id -> lib.harpooner.draw()
+                EnemyKind.GATEKEEPER.id -> lib.gatekeeper.draw()
                 else -> lib.archon.draw()
             }
         }
@@ -994,6 +1021,42 @@ class EmberRenderer(
                 else -> GLES30.glUniform4f(locCol, 0.32f, 2.15f, 2.45f, 1f) // Storm (Cyan)
             }
             lib.gem.draw()
+        }
+
+        // Arena hazard telegraphs: glowing runic warning discs and raised solid spike pylons.
+        for (i in 0 until GameSimulation.MAX_HAZARDS) {
+            if (!sim.hActive[i]) continue
+            val telegraph = sim.hTimer[i] > 0f
+            val pulse = 0.72f + 0.28f * sin(sim.menuOrbitTime * 8f + sim.hAngle[i])
+            Matrix.setIdentityM(modelM, 0)
+            Matrix.translateM(modelM, 0, sim.hX[i], 0.10f, sim.hZ[i])
+            Matrix.rotateM(modelM, 0, Math.toDegrees(sim.hAngle[i].toDouble()).toFloat(), 0f, 1f, 0f)
+            Matrix.scaleM(modelM, 0, sim.hRadius[i], 0.035f, sim.hRadius[i])
+            GLES30.glUniformMatrix4fv(locModel, 1, false, modelM, 0)
+            when (sim.hType[i]) {
+                1 -> GLES30.glUniform4f(locCol, 0.18f * pulse, 1.35f * pulse, 1.75f * pulse, 1f)
+                2 -> GLES30.glUniform4f(locCol, 1.75f * pulse, 0.28f * pulse, 2.15f * pulse, 1f)
+                else -> GLES30.glUniform4f(locCol, 2.15f * pulse, 0.24f * pulse, 0.16f * pulse, 1f)
+            }
+            lib.sphere.draw()
+
+            if (!telegraph && sim.hType[i] == 1) {
+                for (pillar in 0 until 4) {
+                    val a = sim.hAngle[i] + pillar * (Math.PI.toFloat() * 0.5f)
+                    Matrix.setIdentityM(modelM, 0)
+                    Matrix.translateM(
+                        modelM, 0,
+                        sim.hX[i] + cos(a) * sim.hRadius[i] * 0.72f,
+                        0.96f,
+                        sim.hZ[i] + sin(a) * sim.hRadius[i] * 0.72f
+                    )
+                    Matrix.rotateM(modelM, 0, Math.toDegrees(a.toDouble()).toFloat(), 0f, 1f, 0f)
+                    Matrix.scaleM(modelM, 0, 0.13f, 0.12f, 0.13f)
+                    GLES30.glUniformMatrix4fv(locModel, 1, false, modelM, 0)
+                    GLES30.glUniform4f(locCol, 0.14f, 1.05f, 1.55f, 1f)
+                    lib.column.draw()
+                }
+            }
         }
 
         // High-contrast 3D-shaded Energy Projectiles
