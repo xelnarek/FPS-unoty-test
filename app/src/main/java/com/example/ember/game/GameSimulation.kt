@@ -150,6 +150,13 @@ class GameSimulation(
     var chromaticAberration = 0f
     var heavyDamageDistort = 0f
     var criticalHealthIntensity = 0f
+    var weaponImpactIntensity = 0f
+    var weaponImpactX = 0f
+    var weaponImpactY = 1.2f
+    var weaponImpactZ = 0f
+    var weaponImpactColorR = 1.4f
+    var weaponImpactColorG = 0.55f
+    var weaponImpactColorB = 0.25f
     var perfectDashFlash = 0f
     var parryFlash = 0f
 
@@ -472,6 +479,13 @@ class GameSimulation(
         chromaticAberration = 0f
         heavyDamageDistort = 0f
         criticalHealthIntensity = 0f
+        weaponImpactIntensity = 0f
+        weaponImpactX = 0f
+        weaponImpactY = 1.2f
+        weaponImpactZ = 0f
+        weaponImpactColorR = 1.4f
+        weaponImpactColorG = 0.55f
+        weaponImpactColorB = 0.25f
         perfectDashFlash = 0f
         parryFlash = 0f
 
@@ -790,6 +804,7 @@ class GameSimulation(
             atmosphereArc = if (settings.arena == ArenaType.ECLIPSE_ALTAR) 0.72f else 0.14f + sin(menuOrbitTime * 0.12f) * 0.08f
             criticalHealthIntensity = 0f
             heavyDamageDistort = 0f
+            weaponImpactIntensity = 0f
             updateRipplesAndDecals(dt)
             updateParticlesOnly(dt)
             audio.setPaused(false)
@@ -812,6 +827,7 @@ class GameSimulation(
             chromaticAberration = max(0f, chromaticAberration - dt * 1.1f)
             heavyDamageDistort = max(0f, heavyDamageDistort - dt * 0.9f)
             shockwaveDistort = max(0f, shockwaveDistort - dt * 1.4f)
+            weaponImpactIntensity = max(0f, weaponImpactIntensity - dt * 2.5f)
             criticalHealthIntensity += (0.45f - criticalHealthIntensity) * min(1f, dt * 2.5f)
             if (narratorBannerTimer > 0f) narratorBannerTimer = max(0f, narratorBannerTimer - dt)
             audio.updateMix(
@@ -1093,6 +1109,7 @@ class GameSimulation(
         shockwaveDistort = max(0f, shockwaveDistort - dt * 2.1f)
         chromaticAberration = max(0f, chromaticAberration - dt * 2.1f)
         heavyDamageDistort = max(0f, heavyDamageDistort - dt * 1.45f)
+        weaponImpactIntensity = max(0f, weaponImpactIntensity - dt * 3.4f)
         val targetCrit = when {
             shield <= 1f -> 1f
             maxShield >= 4f && shield <= 1.5f -> 0.55f
@@ -1367,6 +1384,7 @@ class GameSimulation(
                     explosiveRadius = if (altFireNova) 3.6f else 0f
                 )
                 chromaticAberration = max(chromaticAberration, 0.35f)
+                triggerWeaponImpact(camX + fwdX * 6f, camY + fwdY * 6f, camZ + fwdZ * 6f, 0.80f, 0.35f, 2.2f, 2.5f)
                 audio.playParry()
             }
             WeaponDef.SAWED_REAPER -> {
@@ -1401,6 +1419,7 @@ class GameSimulation(
                 // Resonant radial shock-ring stunning and slowing nearby enemies
                 triggerRipple(px, pz, 0.78f, 0.38f, 1.95f, 1.45f)
                 shockwaveDistort = max(shockwaveDistort, 0.65f)
+                triggerWeaponImpact(px + fwdX * 4f, camY, pz + fwdZ * 4f, 0.88f, 0.78f, 0.38f, 1.95f)
                 for (i in 0 until MAX_ENEMIES) {
                     if (!eActive[i] || eDissolve[i] > 0f) continue
                     val d = hypot(eX[i] - px, eZ[i] - pz)
@@ -1486,6 +1505,7 @@ class GameSimulation(
         shockwaveDistort = 0.95f
         chromaticAberration = 0.78f
         speedPulse = 1.0f
+        triggerWeaponImpact(px, camY, pz, 1.15f, lastFlashR * 1.7f, lastFlashG * 1.7f, lastFlashB * 1.7f)
         shakeMag = max(shakeMag, 0.8f)
         triggerRipple(px, pz, lastFlashR, lastFlashG, lastFlashB, 1.4f)
         spawnDecal(px, pz, 5.6f, 2f)
@@ -1518,6 +1538,7 @@ class GameSimulation(
         lastFlashStrength = 2.0f
         shockwaveDistort = 1.0f
         chromaticAberration = 0.9f
+        triggerWeaponImpact(px, camY + 0.6f, pz, 1.08f, 0.85f, 0.42f, 1.85f)
         shakeMag = max(shakeMag, 0.95f)
         val bellRange = if (settings.selectedClass == PlayerClass.WARDEN) 28f else 21f
         triggerRipple(0f, 0f, 0.68f, 0.34f, 0.96f, 1.6f)
@@ -2160,6 +2181,7 @@ class GameSimulation(
                     if (odx * odx + ody * ody + odz * odz < hitOrbR * hitOrbR) {
                         pActive[o] = false
                         spawnBurst(pX[o], pY[o], pZ[o], 9, 2.2f, 1.0f, 0.3f, 6.5f)
+                        triggerWeaponImpact(pX[o], pY[o], pZ[o], 0.62f, 2.2f, 0.95f, 0.35f)
                         ultCharge = min(1f, ultCharge + 0.02f)
                         hitMarker = max(hitMarker, 0.65f)
                         if (pPierce[i] > 0) pPierce[i]-- else pActive[i] = false
@@ -2219,10 +2241,26 @@ class GameSimulation(
         }
     }
 
+    private fun triggerWeaponImpact(x: Float, y: Float, z: Float, strength: Float, r: Float, g: Float, b: Float) {
+        val clamped = strength.coerceIn(0f, 1.4f)
+        if (clamped >= weaponImpactIntensity * 0.85f) {
+            weaponImpactX = x
+            weaponImpactY = y
+            weaponImpactZ = z
+            weaponImpactColorR = r.coerceIn(0.15f, 2.6f)
+            weaponImpactColorG = g.coerceIn(0.12f, 2.6f)
+            weaponImpactColorB = b.coerceIn(0.12f, 2.6f)
+        }
+        weaponImpactIntensity = max(weaponImpactIntensity, clamped)
+        chromaticAberration = max(chromaticAberration, clamped * 0.62f)
+    }
+
     private fun detonateProjectile(cx: Float, cy: Float, cz: Float, radius: Float, dmg: Float) {
         triggerRipple(cx, cz, 2.1f, 0.32f, 0.28f, 1.35f)
         spawnDecal(cx, cz, radius * 0.65f, 0f)
         spawnBurst(cx, cy, cz, 24, 2.4f, 0.48f, 0.25f, 9.5f)
+        triggerWeaponImpact(cx, cy, cz, 1.05f, 2.3f, 0.36f, 0.42f)
+        shockwaveDistort = max(shockwaveDistort, 0.72f)
         audio.playEnemyDeath(stereoPan(cx, cz), true)
         for (j in 0 until MAX_ENEMIES) {
             if (!eActive[j] || eDissolve[j] > 0f) continue
@@ -2276,7 +2314,14 @@ class GameSimulation(
             amount = max(1, finalDmg.toInt()),
             isCrit = isCrit || execMult > 1.1f
         )
-        if (isCrit || execMult > 1.1f) advanceContract(kind = 1, amount = 1)
+        if (isCrit || execMult > 1.1f) {
+            advanceContract(kind = 1, amount = 1)
+            triggerWeaponImpact(
+                eX[idx], eY[idx], eZ[idx],
+                strength = if (isBossTarget || isMiniBossTarget) 0.82f else 0.56f,
+                r = lastFlashR * 1.45f, g = lastFlashG * 1.45f, b = lastFlashB * 1.45f
+            )
+        }
         audio.playHit(stereoPan(eX[idx], eZ[idx]))
         spawnBurst(eX[idx], eY[idx], eZ[idx], 5, 1.5f, 0.85f, 0.35f, 5.5f)
 
@@ -2329,6 +2374,7 @@ class GameSimulation(
                 weaponRecoil = 1.0f
                 fovDeg = min(98f, fovDeg + 4.2f)
                 shockwaveDistort = 1.0f
+                triggerWeaponImpact(eX[idx], eY[idx], eZ[idx], 1.35f, 2.4f, 0.85f, 0.32f)
                 maxShield += 1f
                 shield = maxShield
                 triggerRipple(eX[idx], eZ[idx], 1.8f, 1.1f, 0.32f, 1.8f)
@@ -2353,6 +2399,7 @@ class GameSimulation(
                 shakeMag = 0.95f
                 weaponRecoil = 1.0f
                 shockwaveDistort = 0.72f
+                triggerWeaponImpact(eX[idx], eY[idx], eZ[idx], 1.08f, 2.2f, 0.48f, 0.35f)
                 triggerRipple(eX[idx], eZ[idx], 2.0f, 0.95f, 0.25f, 1.5f)
                 spawnDecal(eX[idx], eZ[idx], 4.8f, 1f)
                 spawnBurst(eX[idx], eY[idx], eZ[idx], 42, 2.1f, 0.95f, 0.24f, 11f)
@@ -2375,6 +2422,7 @@ class GameSimulation(
                 shakeMag = max(shakeMag, 0.72f)
                 weaponRecoil = max(weaponRecoil, 1.0f)
                 fovDeg = min(96f, fovDeg + 2.8f)
+                triggerWeaponImpact(eX[idx], eY[idx], eZ[idx], 0.82f, 1.95f, 0.45f, 0.28f)
                 spawnDecal(eX[idx], eZ[idx], 3.4f, 1f)
                 spawnBurst(eX[idx], eY[idx], eZ[idx], 28, 1.9f, 0.65f, 0.2f, 8.8f)
                 spawnGem(eX[idx], max(0.7f, eY[idx]), eZ[idx], 99)

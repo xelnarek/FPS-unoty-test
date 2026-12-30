@@ -107,4 +107,32 @@ class ExampleUnitTest {
             assertTrue("Expected opening enemy distance >= 14f, got $d", d >= 14f)
         }
     }
+
+    @Test
+    fun weaponImpactAndChromaticAberrationTriggerAndDecay() {
+        val sim = GameSimulation(audio = AudioEngine3D(), onRunFinished = {})
+        sim.startRun(instant = true)
+        assertEquals(0f, sim.weaponImpactIntensity, 0.001f)
+
+        // Void Lance alt-fire emits high-intensity violet cosmic impact
+        sim.settings = sim.settings.copy(selectedWeaponId = WeaponDef.VOID_LANCE.id)
+        sim.altFireCharge = 1f
+        sim.input.altFirePressed = true
+        sim.step(1f / 60f)
+
+        assertTrue("Expected weapon impact intensity to spike on Void Lance alt-fire", sim.weaponImpactIntensity > 0.5f)
+        assertTrue("Expected chromatic aberration to spike alongside impact", sim.chromaticAberration > 0.25f)
+        assertTrue("Expected HDR color tint to be populated", sim.weaponImpactColorB > 0.5f)
+
+        // Verify smooth decay over time
+        repeat(45) { sim.step(1f / 30f) }
+        assertTrue("Expected weapon impact intensity to decay back to 0", sim.weaponImpactIntensity < 0.05f)
+        assertTrue("Expected chromatic aberration to decay back to 0", sim.chromaticAberration < 0.05f)
+
+        // Ultimate activation also drives cosmic impact + chromatic shockwave
+        sim.ultCharge = 1f
+        sim.input.ultPressed = true
+        sim.step(1f / 60f)
+        assertTrue("Expected Ultimate to trigger weapon impact & chromatic shock", sim.weaponImpactIntensity > 0.5f && sim.chromaticAberration > 0.4f)
+    }
 }

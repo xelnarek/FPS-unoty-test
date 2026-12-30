@@ -10,26 +10,28 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -37,6 +39,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -56,6 +59,7 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.ember.game.GameInput
 import com.example.ember.model.ChoiceKind
+import com.example.ember.model.DifficultyTier
 import com.example.ember.model.HudSnapshot
 import com.example.ember.model.PlayerClass
 import com.example.ember.model.RunResult
@@ -82,13 +86,15 @@ private fun masteryRoman(level: Int): String = when (level) {
     else -> "V"
 }
 
+private enum class ArmoryTab { NONE, CLASSES, WEAPONS }
+
 @Composable
 fun MainMenuOverlay(
     profile: UserProfile,
     input: GameInput,
     onSelectClass: (PlayerClass) -> Unit,
     onSelectWeapon: (Int) -> Unit,
-    onSelectDifficulty: (com.example.ember.model.DifficultyTier) -> Unit = {},
+    onSelectDifficulty: (DifficultyTier) -> Unit = {},
     onPlay: () -> Unit,
     onPlayIntro: () -> Unit,
     onOpenCodex: () -> Unit,
@@ -100,6 +106,7 @@ fun MainMenuOverlay(
     val classBest = profile.bestPerClass[pc.name] ?: 0f
     val masteryLv = profile.masteryLevel(pc)
     var showGuide by remember { mutableStateOf(false) }
+    var armoryTab by remember { mutableStateOf(ArmoryTab.NONE) }
 
     BoxWithConstraints(
         modifier = Modifier
@@ -107,10 +114,10 @@ fun MainMenuOverlay(
             .background(
                 Brush.verticalGradient(
                     listOf(
-                        AbyssVoid.copy(alpha = 0.42f),
+                        AbyssVoid.copy(alpha = 0.52f),
                         Color.Transparent,
-                        AbyssVoid.copy(alpha = 0.24f),
-                        AbyssVoid.copy(alpha = 0.90f)
+                        AbyssVoid.copy(alpha = 0.34f),
+                        AbyssVoid.copy(alpha = 0.92f)
                     )
                 )
             )
@@ -128,16 +135,16 @@ fun MainMenuOverlay(
                 )
             }
     ) {
-        val isWide = maxWidth > maxHeight && maxWidth >= 600.dp
+        val isWide = maxWidth > maxHeight && maxWidth >= 560.dp
 
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+                .padding(horizontal = 14.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            // Top subtle status ribbon leaving the Cathedral 3D view open
+            // Top bar: concise arena + shard telemetry on left, clear Guide & Intro triggers on right
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -145,26 +152,27 @@ fun MainMenuOverlay(
             ) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f, fill = false)
                 ) {
                     BadgeChip(settings.arena.label.uppercase(), Color(settings.arena.accentHex))
                     BadgeChip("✦ ${profile.ashShards}", EmberGold)
                     if (isWide) {
                         BadgeChip(settings.quality.label.uppercase(), EmberCopper)
                     }
+                    if (profile.bestTimeSec > 0f && isWide) {
+                        BadgeChip("PB ${formatRunTime(profile.bestTimeSec)}", ShieldCyan)
+                    }
                 }
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (profile.bestTimeSec > 0f && isWide) {
-                        BadgeChip("PB ${formatRunTime(profile.bestTimeSec)}", ShieldCyan)
-                    }
                     Surface(
                         onClick = { showGuide = true },
                         color = ObsidianGlass,
                         shape = RoundedCornerShape(4.dp),
-                        border = BorderStroke(1.dp, EmberGold.copy(alpha = 0.65f)),
+                        border = BorderStroke(1.dp, EmberGold.copy(alpha = 0.72f)),
                         modifier = Modifier
                             .height(48.dp)
                             .testTag("guide_button")
@@ -175,7 +183,7 @@ fun MainMenuOverlay(
                             modifier = Modifier.padding(horizontal = 10.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.MenuBook,
+                                imageVector = Icons.AutoMirrored.Outlined.MenuBook,
                                 contentDescription = stringResource(R.string.menu_guide),
                                 tint = EmberGold,
                                 modifier = Modifier.size(16.dp)
@@ -183,11 +191,13 @@ fun MainMenuOverlay(
                             Text(
                                 text = stringResource(R.string.menu_guide),
                                 style = MaterialTheme.typography.labelMedium.copy(
-                                    fontSize = 10.sp,
+                                    fontSize = 10.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     letterSpacing = 0.8.sp
                                 ),
-                                color = EmberGold
+                                color = EmberGold,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }
@@ -207,85 +217,116 @@ fun MainMenuOverlay(
                             Text(
                                 text = "INTRO ▶",
                                 style = MaterialTheme.typography.labelMedium.copy(
-                                    fontSize = 10.sp,
+                                    fontSize = 10.5.sp,
                                     fontWeight = FontWeight.Bold,
-                                    letterSpacing = 1.sp
+                                    letterSpacing = 0.8.sp
                                 ),
-                                color = BellAmethystBright
+                                color = BellAmethystBright,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }
                 }
             }
 
-            // Build reusable Left (Title + Difficulty + Actions) & Right (Class + Weapon Altar) blocks
+            // Left panel: Title, Difficulty selection, Primary PLAY button, Codex & Options
             val titleAndActions: @Composable (Modifier) -> Unit = { mod ->
                 Column(
                     modifier = mod,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        GothicCrest(modifier = Modifier.size(if (isWide) 44.dp else 48.dp))
-                        Column {
+                        GothicCrest(modifier = Modifier.size(if (isWide) 36.dp else 44.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                             Text(
                                 text = stringResource(R.string.app_name),
                                 style = MaterialTheme.typography.displayLarge.copy(
-                                    fontSize = if (isWide) 26.sp else 30.sp,
-                                    letterSpacing = 3.6.sp
+                                    fontSize = if (isWide) 20.sp else 26.sp,
+                                    letterSpacing = if (isWide) 2.2.sp else 3.2.sp
                                 ),
-                                color = EmberGold
+                                color = EmberGold,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = stringResource(R.string.subtitle_tagline).uppercase(),
-                                style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.8.sp),
-                                color = BellAmethystBright.copy(alpha = 0.88f)
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontSize = 9.sp,
+                                    letterSpacing = 1.4.sp
+                                ),
+                                color = BellAmethystBright.copy(alpha = 0.88f),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
 
                     GothicDivider(color = EmberGold)
 
-                    // Quick Difficulty Selector Pills
+                    // Difficulty Selector Pills with clear 1-word label + effect hint
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        com.example.ember.model.DifficultyTier.entries.forEach { diff ->
+                        DifficultyTier.entries.forEach { diff ->
                             val sel = settings.difficulty == diff
                             val dCol = Color(diff.colorHex)
+                            val subHint = when (diff) {
+                                DifficultyTier.ACOLYTE -> "+1 Tarcza"
+                                DifficultyTier.WANDERER -> "Klasyczny"
+                                DifficultyTier.ABYSSAL -> "+35% Łup"
+                            }
                             Surface(
                                 onClick = { onSelectDifficulty(diff) },
                                 color = if (sel) dCol.copy(alpha = 0.24f) else ObsidianGlass,
-                                shape = RoundedCornerShape(4.dp),
+                                shape = RoundedCornerShape(5.dp),
                                 border = BorderStroke(if (sel) 1.5.dp else 1.dp, if (sel) dCol else AshBorder),
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(48.dp)
                                     .testTag("menu_diff_${diff.name.lowercase()}")
                             ) {
-                                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 4.dp)) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center,
+                                    modifier = Modifier.padding(horizontal = 4.dp)
+                                ) {
                                     Text(
                                         text = diff.title.uppercase(),
                                         maxLines = 1,
+                                        softWrap = false,
                                         overflow = TextOverflow.Ellipsis,
                                         style = MaterialTheme.typography.labelMedium.copy(
-                                            fontSize = 10.sp,
-                                            fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium
+                                            fontSize = 9.5.sp,
+                                            fontWeight = FontWeight.Bold
                                         ),
-                                        color = if (sel) dCol else BoneText.copy(alpha = 0.78f)
+                                        color = if (sel) dCol else BoneText.copy(alpha = 0.84f)
+                                    )
+                                    Text(
+                                        text = subHint,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontSize = 8.sp),
+                                        color = if (sel) BoneText.copy(alpha = 0.90f) else AshText
                                     )
                                 }
                             }
                         }
                     }
 
+                    // Primary Start Button (always above fold!)
                     GothicRitualButton(
                         text = stringResource(R.string.menu_play),
                         tag = "play_button",
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp),
                         onClick = onPlay
                     )
 
@@ -297,20 +338,21 @@ fun MainMenuOverlay(
                             text = stringResource(R.string.menu_codex),
                             accent = BellAmethystBright,
                             tag = "codex_button",
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1.15f),
                             onClick = onOpenCodex
                         )
                         GothicSecondaryButton(
                             text = stringResource(R.string.menu_options),
                             accent = EmberCopper,
                             tag = "options_button",
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(0.85f),
                             onClick = onOpenOptions
                         )
                     }
                 }
             }
 
+            // Right panel: Spacious Selected Champion + Weapon & Alt-Fire Summary + Direct Armory Pickers
             val altarCard: @Composable (Modifier) -> Unit = { mod ->
                 GothicPanel(
                     topAccent = Color(pc.colorHex),
@@ -328,26 +370,26 @@ fun MainMenuOverlay(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(7.dp)
+                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
+                            // Champion Identity Row + Quick Prev/Next Steppers
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                // Generated dark-fantasy class portrait
                                 EmberArtImage(
                                     resId = EmberArt.classPortrait(pc),
                                     contentDescription = pc.displayName,
                                     modifier = Modifier
-                                        .size(64.dp)
+                                        .size(56.dp)
                                         .clip(RoundedCornerShape(6.dp))
                                         .border(1.5.dp, Color(pc.colorHex), RoundedCornerShape(6.dp))
                                 )
                                 Column(
                                     modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -356,51 +398,95 @@ fun MainMenuOverlay(
                                     ) {
                                         Text(
                                             text = pc.displayName.uppercase(),
-                                            style = MaterialTheme.typography.titleLarge,
+                                            style = MaterialTheme.typography.titleMedium.copy(
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.Bold
+                                            ),
                                             color = BoneText,
                                             maxLines = 1,
+                                            softWrap = false,
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.weight(1f)
                                         )
+                                        Spacer(modifier = Modifier.width(6.dp))
                                         BadgeChip("MISTRZ. ${masteryRoman(masteryLv)}", BellAmethystBright)
-                                    }
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            text = "ULT: ${pc.ultName}",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = Color(pc.colorHex),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        BadgeChip(
-                                            text = if (classBest > 0f) formatRunTime(classBest) else "BRAK PB",
-                                            accent = if (classBest > 0f) EmberGold else AshText
-                                        )
                                     }
                                     Text(
                                         text = "◆ ${pc.passiveTitle}: ${pc.passiveDesc}",
                                         style = MaterialTheme.typography.bodyMedium.copy(
-                                            fontSize = 10.5.sp,
-                                            lineHeight = 13.sp
+                                            fontSize = 10.sp,
+                                            lineHeight = 12.5.sp
                                         ),
-                                        color = BoneText.copy(alpha = 0.86f),
+                                        color = BoneText.copy(alpha = 0.88f),
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis
+                                    )
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "ULT: ${pc.ultName}",
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontSize = 9.5.sp,
+                                                fontWeight = FontWeight.Bold
+                                            ),
+                                            color = Color(pc.colorHex),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false)
+                                        )
+                                        Text(
+                                            text = "· 🛡 ${pc.maxShield.toInt()} · ⚡ ${"%.1f".format(pc.moveSpeed)}" +
+                                                if (classBest > 0f) " · PB ${formatRunTime(classBest)}" else "",
+                                            style = MaterialTheme.typography.labelMedium.copy(fontSize = 9.sp),
+                                            color = AshText,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                }
+                                // Quick Prev/Next Champion cycling buttons (full 48.dp touch target)
+                                IconButton(
+                                    onClick = {
+                                        val entries = PlayerClass.entries
+                                        val idx = entries.indexOf(pc)
+                                        onSelectClass(entries[(idx - 1 + entries.size) % entries.size])
+                                    },
+                                    modifier = Modifier.testTag("class_prev_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
+                                        contentDescription = "Poprzednia klasa",
+                                        tint = EmberGold
+                                    )
+                                }
+                                IconButton(
+                                    onClick = {
+                                        val entries = PlayerClass.entries
+                                        val idx = entries.indexOf(pc)
+                                        onSelectClass(entries[(idx + 1) % entries.size])
+                                    },
+                                    modifier = Modifier.testTag("class_next_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                                        contentDescription = "Następna klasa",
+                                        tint = EmberGold
                                     )
                                 }
                             }
 
-                            // Active Weapon & Alt-Fire highlight
+                            // Active Weapon & Alt-Fire card (weight prevents text squishing!)
                             Surface(
-                                color = ObsidianGlass.copy(alpha = 0.82f),
-                                shape = RoundedCornerShape(4.dp),
-                                border = BorderStroke(1.dp, Color(activeWep.colorHex).copy(alpha = 0.5f)),
-                                modifier = Modifier.fillMaxWidth()
+                                onClick = { armoryTab = ArmoryTab.WEAPONS },
+                                color = ObsidianGlass.copy(alpha = 0.86f),
+                                shape = RoundedCornerShape(5.dp),
+                                border = BorderStroke(1.dp, Color(activeWep.colorHex).copy(alpha = 0.58f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("weapon_card_trigger")
                             ) {
                                 Column(
                                     modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
@@ -413,20 +499,34 @@ fun MainMenuOverlay(
                                     ) {
                                         Text(
                                             text = "BROŃ: ${activeWep.title.uppercase()}",
-                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontSize = 10.5.sp,
+                                                fontWeight = FontWeight.Bold
+                                            ),
                                             color = Color(activeWep.colorHex),
                                             maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
                                         )
+                                        Spacer(modifier = Modifier.width(6.dp))
                                         Text(
                                             text = "ALT: ${activeWep.altFireName}",
-                                            style = MaterialTheme.typography.labelMedium.copy(fontSize = 9.5.sp),
-                                            color = EmberGold
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontSize = 9.5.sp,
+                                                fontWeight = FontWeight.Bold
+                                            ),
+                                            color = EmberGold,
+                                            maxLines = 1,
+                                            softWrap = false
                                         )
                                     }
                                     Text(
                                         text = activeWep.altFireDesc,
-                                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 10.5.sp, lineHeight = 13.sp),
+                                        style = MaterialTheme.typography.bodyMedium.copy(
+                                            fontSize = 10.sp,
+                                            lineHeight = 12.5.sp
+                                        ),
                                         color = AshText,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -434,7 +534,6 @@ fun MainMenuOverlay(
                                 }
                             }
 
-                            // Weapon & Shield stat bars
                             val dmgFrac = ((activeWep.damage * activeWep.pelletCount) / 85f).coerceIn(0.2f, 1f)
                             val rofFrac = (1f - (activeWep.fireRate - 0.085f) / 0.36f).coerceIn(0.2f, 1f)
                             val shFrac = (pc.maxShield / 4f).coerceIn(0.2f, 1f)
@@ -447,97 +546,79 @@ fun MainMenuOverlay(
                                 GothicStatBar("TARCZA", shFrac, ShieldCyan, Modifier.weight(1f))
                             }
 
-                            // Horizontal selector for all 7 classes
-                            LazyRow(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                contentPadding = PaddingValues(top = 1.dp)
+                            // Intuitive 2-Button Armory Triggers (Full 7 Classes & 7 Weapons overview!)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                items(PlayerClass.entries) { item ->
-                                    val sel = item == pc
-                                    val accent = Color(item.colorHex)
-                                    Surface(
-                                        onClick = { onSelectClass(item) },
-                                        color = if (sel) accent.copy(alpha = 0.26f) else ObsidianGlass,
-                                        shape = RoundedCornerShape(4.dp),
-                                        border = BorderStroke(
-                                            width = if (sel) 1.5.dp else 1.dp,
-                                            color = if (sel) accent else AshBorder
-                                        ),
-                                        modifier = Modifier
-                                            .height(48.dp)
-                                            .testTag("class_${item.name.lowercase()}")
+                                val classIdx = PlayerClass.entries.indexOf(pc) + 1
+                                Surface(
+                                    onClick = { armoryTab = ArmoryTab.CLASSES },
+                                    color = Color(pc.colorHex).copy(alpha = 0.20f),
+                                    shape = RoundedCornerShape(5.dp),
+                                    border = BorderStroke(1.2.dp, Color(pc.colorHex).copy(alpha = 0.85f)),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("open_class_armory_button")
+                                ) {
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.Center,
+                                        modifier = Modifier.padding(horizontal = 6.dp)
                                     ) {
-                                        Box(
-                                            contentAlignment = Alignment.Center,
-                                            modifier = Modifier.padding(horizontal = 11.dp)
-                                        ) {
-                                            Text(
-                                                text = item.displayName,
-                                                style = MaterialTheme.typography.labelMedium.copy(
-                                                    fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium
-                                                ),
-                                                color = if (sel) BoneText else AshText
-                                            )
-                                        }
+                                        Text(
+                                            text = "POSTACIE ($classIdx/${PlayerClass.entries.size}) ▾",
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold
+                                            ),
+                                            color = BoneText,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                        Text(
+                                            text = "Zobacz wszystkie klasy",
+                                            style = MaterialTheme.typography.labelMedium.copy(fontSize = 8.sp),
+                                            color = Color(pc.colorHex),
+                                            maxLines = 1
+                                        )
                                     }
                                 }
-                            }
 
-                            // Horizontal selector for Weapon Loadout (Class Default or any of the 7 Weapons)
-                            LazyRow(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                item {
-                                    val isDefault = settings.selectedWeaponId !in 0 until WeaponDef.entries.size
-                                    Surface(
-                                        onClick = { onSelectWeapon(-1) },
-                                        color = if (isDefault) EmberGold.copy(alpha = 0.22f) else ObsidianGlass,
-                                        shape = RoundedCornerShape(4.dp),
-                                        border = BorderStroke(1.dp, if (isDefault) EmberGold else AshBorder),
-                                        modifier = Modifier
-                                            .height(48.dp)
-                                            .testTag("weapon_default")
+                                val isDefaultWep = settings.selectedWeaponId !in 0 until WeaponDef.entries.size
+                                Surface(
+                                    onClick = { armoryTab = ArmoryTab.WEAPONS },
+                                    color = Color(activeWep.colorHex).copy(alpha = 0.18f),
+                                    shape = RoundedCornerShape(5.dp),
+                                    border = BorderStroke(1.2.dp, Color(activeWep.colorHex).copy(alpha = 0.85f)),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("open_weapon_armory_button")
+                                ) {
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.Center,
+                                        modifier = Modifier.padding(horizontal = 6.dp)
                                     ) {
-                                        Box(
-                                            contentAlignment = Alignment.Center,
-                                            modifier = Modifier.padding(horizontal = 10.dp)
-                                        ) {
-                                            Text(
-                                                text = "BROŃ KLASY",
-                                                style = MaterialTheme.typography.labelMedium.copy(
-                                                    fontSize = 10.sp,
-                                                    fontWeight = if (isDefault) FontWeight.Bold else FontWeight.Medium
-                                                ),
-                                                color = if (isDefault) EmberGold else AshText
-                                            )
-                                        }
-                                    }
-                                }
-                                items(WeaponDef.entries) { wep ->
-                                    val sel = settings.selectedWeaponId == wep.id
-                                    val wCol = Color(wep.colorHex)
-                                    Surface(
-                                        onClick = { onSelectWeapon(wep.id) },
-                                        color = if (sel) wCol.copy(alpha = 0.24f) else ObsidianGlass,
-                                        shape = RoundedCornerShape(4.dp),
-                                        border = BorderStroke(1.dp, if (sel) wCol else AshBorder),
-                                        modifier = Modifier
-                                            .height(48.dp)
-                                            .testTag("weapon_${wep.id}")
-                                    ) {
-                                        Box(
-                                            contentAlignment = Alignment.Center,
-                                            modifier = Modifier.padding(horizontal = 10.dp)
-                                        ) {
-                                            Text(
-                                                text = wep.title,
-                                                style = MaterialTheme.typography.labelMedium.copy(
-                                                    fontSize = 10.sp,
-                                                    fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium
-                                                ),
-                                                color = if (sel) BoneText else AshText
-                                            )
-                                        }
+                                        Text(
+                                            text = "ARSENAŁ (${WeaponDef.entries.size} BRONI) ▾",
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold
+                                            ),
+                                            color = BoneText,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                        Text(
+                                            text = if (isDefaultWep) "Domyślna: ${activeWep.title}" else activeWep.title,
+                                            style = MaterialTheme.typography.labelMedium.copy(fontSize = 8.sp),
+                                            color = Color(activeWep.colorHex),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                     }
                                 }
                             }
@@ -547,25 +628,21 @@ fun MainMenuOverlay(
             }
 
             if (isWide) {
-                // Landscape 2-column altar leaving the center 3D Cathedral dramatic & open
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f, fill = false),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.Bottom
                 ) {
                     titleAndActions(
                         Modifier
-                            .widthIn(max = 310.dp)
-                            .fillMaxWidth(0.38f)
+                            .weight(0.44f)
                             .verticalScroll(rememberScrollState())
                     )
-                    Spacer(modifier = Modifier.weight(1f))
                     altarCard(
                         Modifier
-                            .widthIn(max = 420.dp)
-                            .fillMaxWidth(0.50f)
+                            .weight(0.56f)
                             .verticalScroll(rememberScrollState())
                     )
                 }
@@ -584,6 +661,16 @@ fun MainMenuOverlay(
             }
         }
 
+        if (armoryTab != ArmoryTab.NONE) {
+            ArmorySelectorOverlay(
+                initialTab = armoryTab,
+                profile = profile,
+                onSelectClass = { onSelectClass(it) },
+                onSelectWeapon = { onSelectWeapon(it) },
+                onClose = { armoryTab = ArmoryTab.NONE }
+            )
+        }
+
         if (showGuide) {
             InstructionsDialogOverlay(onClose = { showGuide = false })
         }
@@ -591,24 +678,318 @@ fun MainMenuOverlay(
 }
 
 @Composable
-private fun InstructionsDialogOverlay(onClose: () -> Unit) {
-    Box(
+private fun ArmorySelectorOverlay(
+    initialTab: ArmoryTab,
+    profile: UserProfile,
+    onSelectClass: (PlayerClass) -> Unit,
+    onSelectWeapon: (Int) -> Unit,
+    onClose: () -> Unit
+) {
+    var activeTab by remember(initialTab) { mutableStateOf(initialTab) }
+    val settings = profile.settings
+    val selectedPc = settings.selectedClass
+
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(AbyssVoid.copy(alpha = 0.88f))
+            .background(AbyssVoid.copy(alpha = 0.90f))
             .windowInsetsPadding(WindowInsets.safeDrawing),
         contentAlignment = Alignment.Center
     ) {
+        val isWide = maxWidth > maxHeight && maxWidth >= 560.dp
+
         GothicPanel(
             topAccent = EmberGold,
             bottomAccent = BellAmethystBright,
-            contentPadding = 18.dp,
+            contentPadding = 14.dp,
             modifier = Modifier
-                .padding(16.dp)
-                .widthIn(max = 520.dp)
+                .padding(horizontal = 14.dp, vertical = 10.dp)
+                .widthIn(max = if (isWide) 820.dp else 540.dp)
                 .fillMaxWidth()
+                .fillMaxHeight()
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            onClick = { activeTab = ArmoryTab.CLASSES },
+                            color = if (activeTab == ArmoryTab.CLASSES) EmberGold.copy(alpha = 0.22f) else ObsidianGlass,
+                            shape = RoundedCornerShape(4.dp),
+                            border = BorderStroke(1.2.dp, if (activeTab == ArmoryTab.CLASSES) EmberGold else AshBorder),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("armory_tab_classes")
+                        ) {
+                            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp)) {
+                                Text(
+                                    text = "KLASY (${PlayerClass.entries.size})",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp, fontWeight = FontWeight.Bold),
+                                    color = if (activeTab == ArmoryTab.CLASSES) EmberGold else AshText
+                                )
+                            }
+                        }
+                        Surface(
+                            onClick = { activeTab = ArmoryTab.WEAPONS },
+                            color = if (activeTab == ArmoryTab.WEAPONS) ShieldCyan.copy(alpha = 0.22f) else ObsidianGlass,
+                            shape = RoundedCornerShape(4.dp),
+                            border = BorderStroke(1.2.dp, if (activeTab == ArmoryTab.WEAPONS) ShieldCyan else AshBorder),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("armory_tab_weapons")
+                        ) {
+                            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp)) {
+                                Text(
+                                    text = "ARSENAŁ (${WeaponDef.entries.size} BRONI)",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp, fontWeight = FontWeight.Bold),
+                                    color = if (activeTab == ArmoryTab.WEAPONS) ShieldCyan else AshText
+                                )
+                            }
+                        }
+                    }
+
+                    IconButton(
+                        onClick = onClose,
+                        modifier = Modifier.testTag("armory_close_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Close,
+                            contentDescription = stringResource(R.string.cd_back),
+                            tint = EmberGold
+                        )
+                    }
+                }
+
+                GothicDivider(color = if (activeTab == ArmoryTab.CLASSES) EmberGold else ShieldCyan)
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (activeTab == ArmoryTab.CLASSES) {
+                        val rows = if (isWide) PlayerClass.entries.chunked(2) else PlayerClass.entries.chunked(1)
+                        rows.forEach { pair ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                pair.forEach { pcItem ->
+                                    val sel = pcItem == selectedPc
+                                    val col = Color(pcItem.colorHex)
+                                    val mLv = profile.masteryLevel(pcItem)
+                                    val pb = profile.bestPerClass[pcItem.name] ?: 0f
+                                    Surface(
+                                        onClick = { onSelectClass(pcItem) },
+                                        color = if (sel) col.copy(alpha = 0.20f) else ObsidianGlass,
+                                        shape = RoundedCornerShape(6.dp),
+                                        border = BorderStroke(if (sel) 1.6.dp else 1.dp, if (sel) col else AshBorder),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("class_${pcItem.name.lowercase()}")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(10.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            EmberArtImage(
+                                                resId = EmberArt.classPortrait(pcItem),
+                                                contentDescription = pcItem.displayName,
+                                                modifier = Modifier
+                                                    .size(58.dp)
+                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .border(1.5.dp, col, RoundedCornerShape(6.dp))
+                                            )
+                                            Column(
+                                                modifier = Modifier.weight(1f),
+                                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Text(
+                                                        text = pcItem.displayName.uppercase(),
+                                                        style = MaterialTheme.typography.titleMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.Bold),
+                                                        color = if (sel) col else BoneText,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.weight(1f)
+                                                    )
+                                                    BadgeChip(if (sel) "WYBRANA" else "MISTRZ. ${masteryRoman(mLv)}", if (sel) col else AshText)
+                                                }
+                                                Text(
+                                                    text = "${pcItem.tagline}  ·  🛡 ${pcItem.maxShield.toInt()}  ·  ⚡ ${pcItem.moveSpeed}",
+                                                    style = MaterialTheme.typography.labelMedium.copy(fontSize = 9.5.sp),
+                                                    color = EmberGold
+                                                )
+                                                Text(
+                                                    text = "◆ ${pcItem.passiveTitle}: ${pcItem.passiveDesc}",
+                                                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 10.5.sp, lineHeight = 13.sp),
+                                                    color = BoneText.copy(alpha = 0.88f)
+                                                )
+                                                Text(
+                                                    text = "ULT: ${pcItem.ultName} · Broń: ${pcItem.defaultWeapon.title}" +
+                                                        if (pb > 0f) " · PB ${formatRunTime(pb)}" else "",
+                                                    style = MaterialTheme.typography.labelMedium.copy(fontSize = 9.sp),
+                                                    color = AshText
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                if (isWide && pair.size == 1) {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    } else {
+                        val isDefault = settings.selectedWeaponId !in 0 until WeaponDef.entries.size
+                        Surface(
+                            onClick = { onSelectWeapon(-1) },
+                            color = if (isDefault) EmberGold.copy(alpha = 0.22f) else ObsidianGlass,
+                            shape = RoundedCornerShape(6.dp),
+                            border = BorderStroke(if (isDefault) 1.5.dp else 1.dp, if (isDefault) EmberGold else AshBorder),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("weapon_default")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "DOMYŚLNA BROŃ KLASY (${selectedPc.defaultWeapon.title.uppercase()})",
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                        color = if (isDefault) EmberGold else BoneText
+                                    )
+                                    Text(
+                                        text = "Automatycznie dopasowuje sygnowaną broń aktualnego czempiona.",
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 10.5.sp),
+                                        color = AshText
+                                    )
+                                }
+                                if (isDefault) BadgeChip("AKTYWNA", EmberGold)
+                            }
+                        }
+
+                        val wepRows = if (isWide) WeaponDef.entries.chunked(2) else WeaponDef.entries.chunked(1)
+                        wepRows.forEach { pair ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                pair.forEach { wep ->
+                                    val sel = settings.selectedWeaponId == wep.id
+                                    val wCol = Color(wep.colorHex)
+                                    Surface(
+                                        onClick = { onSelectWeapon(wep.id) },
+                                        color = if (sel) wCol.copy(alpha = 0.20f) else ObsidianGlass,
+                                        shape = RoundedCornerShape(6.dp),
+                                        border = BorderStroke(if (sel) 1.6.dp else 1.dp, if (sel) wCol else AshBorder),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("weapon_${wep.id}")
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(10.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = wep.title.uppercase(),
+                                                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.Bold),
+                                                    color = wCol,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                BadgeChip(
+                                                    text = if (sel) "ZAŁOŻONA" else "${wep.damage.toInt()}×${wep.pelletCount} OBR",
+                                                    accent = if (sel) wCol else EmberGold
+                                                )
+                                            }
+                                            Text(
+                                                text = wep.subtitle,
+                                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 10.5.sp),
+                                                color = BoneText.copy(alpha = 0.85f)
+                                            )
+                                            Text(
+                                                text = "ALT (${wep.altFireCooldown}s): ${wep.altFireName} — ${wep.altFireDesc}",
+                                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 10.5.sp, lineHeight = 13.sp),
+                                                color = ShieldCyan.copy(alpha = 0.92f)
+                                            )
+                                        }
+                                    }
+                                }
+                                if (isWide && pair.size == 1) {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    }
+                }
+
+                GothicRitualButton(
+                    text = "ZATWIERDŹ WYBÓR",
+                    tag = "armory_confirm_button",
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp),
+                    onClick = onClose
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun InstructionsDialogOverlay(onClose: () -> Unit) {
+    var tab by remember { mutableIntStateOf(0) }
+    val tabs = listOf("STEROWANIE", "KLASY & BRONIE", "WALKA & SIGILE", "ROGUELIKE")
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(AbyssVoid.copy(alpha = 0.90f))
+            .windowInsetsPadding(WindowInsets.safeDrawing),
+        contentAlignment = Alignment.Center
+    ) {
+        val isWide = maxWidth > maxHeight && maxWidth >= 560.dp
+
+        GothicPanel(
+            topAccent = EmberGold,
+            bottomAccent = BellAmethystBright,
+            contentPadding = 14.dp,
+            modifier = Modifier
+                .padding(horizontal = 14.dp, vertical = 10.dp)
+                .widthIn(max = if (isWide) 780.dp else 520.dp)
+                .fillMaxWidth()
+                .fillMaxHeight()
+        ) {
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -616,7 +997,7 @@ private fun InstructionsDialogOverlay(onClose: () -> Unit) {
                 ) {
                     Text(
                         text = "KSIĘGA INSTRUKCJI",
-                        style = MaterialTheme.typography.headlineMedium.copy(letterSpacing = 2.2.sp),
+                        style = MaterialTheme.typography.headlineSmall.copy(letterSpacing = 2.0.sp, fontWeight = FontWeight.Bold),
                         color = EmberGold
                     )
                     IconButton(
@@ -630,54 +1011,122 @@ private fun InstructionsDialogOverlay(onClose: () -> Unit) {
                         )
                     }
                 }
+
+                // Clear 4-Tab Bar so every manual topic fits cleanly without tiny cramped scrolling
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    tabs.forEachIndexed { idx, label ->
+                        val sel = tab == idx
+                        Surface(
+                            onClick = { tab = idx },
+                            color = if (sel) EmberGold.copy(alpha = 0.22f) else ObsidianGlass,
+                            shape = RoundedCornerShape(4.dp),
+                            border = BorderStroke(1.dp, if (sel) EmberGold else AshBorder),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("guide_tab_$idx")
+                        ) {
+                            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 4.dp)) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontSize = 9.5.sp,
+                                        fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium
+                                    ),
+                                    color = if (sel) EmberGold else AshText,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+
                 GothicDivider(color = EmberGold)
 
                 Column(
                     modifier = Modifier
-                        .weight(1f, fill = false)
+                        .weight(1f)
                         .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    GuideSection(
-                        title = "1. STEROWANIE NA TELEFONIE",
-                        accent = ShieldCyan,
-                        body = "• Lewy drążek: ruch i uniki.\n" +
-                            "• Ekran / przycisk OGIEŃ: przeciągnij palcem, aby celować jednocześnie strzelając.\n" +
-                            "• Przycisk ALT: unikalny alternatywny strzał wybranej broni.\n" +
-                            "• AUTO-OGIEŃ: opcjonalny przycisk w górnym rogu automatycznie strzela, gdy celownik mija wroga.\n" +
-                            "• ŻYROSKOP: włącz w Opcjach → Gra, aby precyzyjnie docelowywać ruchem telefonu."
-                    )
-                    GuideSection(
-                        title = "2. STEROWANIE NA WINDOWS / PC",
-                        accent = EmberGold,
-                        body = "• W A S D / Strzałki: ruch i skręt.\n" +
-                            "• Mysz: rozglądanie 360°.\n" +
-                            "• LPM: strzał główny  |  PPM / C / V: Alt-Ogień.\n" +
-                            "• SHIFT: Zryw  |  SPACJA: Podwójny / Potrójny Skok.\n" +
-                            "• Q: Dzwon (parowanie)  |  E / R: ULT  |  F: Auto-Ogień  |  P / ESC: Pauza."
-                    )
-                    GuideSection(
-                        title = "3. ZAAWANSOWANE MECHANIKI WALKI",
-                        accent = ThreatCrimson,
-                        body = "• IDEALNY ZRYW: Zryw tuż przed szarżą lub pociskiem uruchamia spowolnienie czasu i ładuje +25% ULT.\n" +
-                            "• PAROWANIE I ZESTRZELIWUJĄCE KULE: Uderz w Dzwon (Q), by odbić pociski, lub zestrzeliwuj wielkie kule bossów dla +2% ULT.\n" +
-                            "• SIGILE I TELEGRY: Paski HP elit i bossów pojawiają się, gdy wróg jest ranny lub na celowniku. Rosnący pierścień i rozbłysk rdzenia sygnalizują atak!\n" +
-                            "• KONTRAKTY FALI: Wypełniaj mini-cele każdej fali, aby zdobyć +12 Odłamków Popiołu, tarczę i XP."
-                    )
-                    GuideSection(
-                        title = "4. ROGUELIKE, ARTEFAKTY I MINI-BOSSY",
-                        accent = BellAmethystBright,
-                        body = "• 7 BRONI I 7 KLAS: Możesz dowolnie łączyć klasę z wybraną bronią oraz poziomem trudności (Łagodny / Normalny / Otchłań).\n" +
-                            "• ARTEFAKTY I OŁTARZE: Co kilka fal na arenie pojawiają się Kapliczki. Zbieraj Artefakty po Mini-Bossach (Herold, Matka Pająków, Arcyinkwizytor) i Archonie.\n" +
-                            "• PRZELOSOWANIE I RZADKOŚĆ: Używaj PRZELOSUJ, by szukać Epickich i Przeklętych kart oraz Synergii. Każde 2 ewolucje wzmacniają broń (I–IV).\n" +
-                            "• BESTIARIUSZ (13 STWORZEŃ): Zabójstwa trwale odblokowują progi bonusów i Odłamki Popiołu."
-                    )
+                    when (tab) {
+                        0 -> {
+                            GuideSection(
+                                title = "STEROWANIE NA TELEFONIE (DOTYK & ŻYROSKOP)",
+                                accent = ShieldCyan,
+                                body = "• LEWY DRĄŻEK: płynne poruszanie się i uniki.\n" +
+                                    "• CELOWANIE + OGIEŃ: przesuń palcem po ekranie (lub przycisku OGIEŃ), aby obracać kamerę 360° i jednocześnie strzelać.\n" +
+                                    "• AUTO-OGIEŃ: przycisk w górnym rogu automatycznie oddaje strzał, gdy celownik mija wroga.\n" +
+                                    "• ALT / DZWON / ULT / SKOK ×2 / ZRYW: przyciski umiejętności po prawej stronie.\n" +
+                                    "• ŻYROSKOP: włącz w Opcjach → Gra do precyzyjnego docelowywania ruchem telefonu."
+                            )
+                            GuideSection(
+                                title = "STEROWANIE NA WINDOWS / PC",
+                                accent = EmberGold,
+                                body = "• W A S D / Strzałki: ruch i skręt.\n" +
+                                    "• MYSZ: obrót kamery 360°.\n" +
+                                    "• LPM: strzał główny  |  PPM / C / V: Alt-Ogień.\n" +
+                                    "• SHIFT / ŚPM: Zryw  |  SPACJA: Podwójny / Potrójny Skok.\n" +
+                                    "• Q: Dzwon (parowanie)  |  E / R: ULT  |  F: Auto-Ogień  |  P / ESC: Pauza."
+                            )
+                        }
+                        1 -> {
+                            GuideSection(
+                                title = "7 KLAS POSTACI I 7 BRONI",
+                                accent = EmberGold,
+                                body = "• KLASY: Każda z 7 klas (od szybkiego Wędrowca po pancernego Strażnika Progu) ma inną liczbę tarcz, prędkość, moc ULT i umiejętność pasywną.\n" +
+                                    "• SWOBODA WYBORU: W ekranie ARSENAŁ możesz połączyć DOWOLNĄ klasę z dowolną z 7 broni!\n" +
+                                    "• ALT-OGIEŃ: Każda broń ma unikalny strzał alternatywny (np. Promień Pustki, Kula Pokuty, Egida Progu).\n" +
+                                    "• PRZECIĄŻENIE (I–IV): Co 2 ewolucje w trakcie biegu broń zyskuje trwały bonus do obrażeń."
+                            )
+                            GuideSection(
+                                title = "POZIOMY TRUDNOŚCI",
+                                accent = ThreatCrimson,
+                                body = "• ŁAGODNY: +1 tarcza startowa, wolniejsi wrogowie, częstsze dropy serc.\n" +
+                                    "• NORMALNY: +1 tarcza startowa, sprawiedliwy start fali i zbalansowane tempo.\n" +
+                                    "• OTCHŁAŃ: Klasyczne bezlitosne wyzwanie, +22% HP wrogów i +35% Odłamków Popiołu."
+                            )
+                        }
+                        2 -> {
+                            GuideSection(
+                                title = "IDEALNY ZRYW, DZWON I KULE BOSSÓW",
+                                accent = ThreatCrimson,
+                                body = "• IDEALNY ZRYW: Zryw tuż obok lecącego pocisku lub szarży daje chwilowe spowolnienie czasu i +25% ULT.\n" +
+                                    "• DZWON POD KATEDRĄ (Q): Ogłusza hordę wokół, odbija wrogie pociski z ogromnymi obrażeniami i regeneruje tarczę.\n" +
+                                    "• ZESTRZELIWUJĄCE KULE: Ciężkie ogniste kule bossów można zestrzelić bronią — dają sparks i +2% ULT."
+                            )
+                            GuideSection(
+                                title = "SIGILE, PASKI HP I TELEGRY ATAKÓW",
+                                accent = ShieldCyan,
+                                body = "• KONTEKSTOWE PASKI HP: Nad Bossami, Mini-Bossami i Elitami pasek HP pojawia się tylko wtedy, gdy wróg jest ranny lub masz go na celowniku.\n" +
+                                    "• SIGILE ZAGROŻENIA: Korona Słońca (Archon + próg fazy 50%), Rogata Aureola (Mini-Bossowie), oraz herby afiksów Elit (Tarcza/Kły/Kielich).\n" +
+                                    "• TELEGRY ATAKU: Rozszerzający się pierścień ze znakiem „!” i żarzący się rdzeń modelu ostrzegają tuż przed ciosem!"
+                            )
+                        }
+                        else -> {
+                            GuideSection(
+                                title = "ROGUELIKE, KONTRAKTY FALI I ARTEFAKTY",
+                                accent = BellAmethystBright,
+                                body = "• KONTRAKTY FALI: Każda fala wyznacza cel (np. zabójstwa, kryty, Alt/Dzwon) — nagradza +12✦ Popiołu, +1 tarczą i XP.\n" +
+                                    "• MINI-BOSSOWIE I KAPLICZKI: Pokonanie Herolda, Matki Pająków, Arcyinkwizytora lub Archona daje potężne Artefakty.\n" +
+                                    "• PRZELOSOWANIE: Użyj PRZELOSUJ przy awansie, by szukać Epickich i Przeklętych kart oraz Synergii.\n" +
+                                    "• OŁTARZ POPIOŁU I BESTIARIUSZ: Wydawaj Odłamki Popiołu na 9 stałych ulepszeń i odblokowuj progi na 13 stworzeniach."
+                            )
+                        }
+                    }
                 }
 
                 GothicRitualButton(
                     text = "POWRÓT DO MENU",
                     tag = "guide_done_button",
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp),
                     onClick = onClose
                 )
             }
@@ -704,7 +1153,7 @@ private fun GuideSection(title: String, accent: Color, body: String) {
             )
             Text(
                 text = body,
-                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp, lineHeight = 16.sp),
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.5.sp, lineHeight = 15.5.sp),
                 color = BoneText.copy(alpha = 0.90f)
             )
         }
@@ -726,14 +1175,15 @@ fun PauseOverlay(
         GothicPanel(
             topAccent = BellAmethystBright,
             bottomAccent = EmberGold,
-            contentPadding = 22.dp,
+            contentPadding = 20.dp,
             modifier = Modifier
-                .padding(24.dp)
+                .padding(20.dp)
                 .widthIn(max = 360.dp)
                 .fillMaxWidth()
         ) {
             Column(
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
@@ -787,63 +1237,51 @@ fun ChoiceOverlay(
         ChoiceKind.EVOLUTION -> EmberGold
     }
 
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(AbyssVoid.copy(alpha = 0.84f))
+            .background(AbyssVoid.copy(alpha = 0.86f))
             .windowInsetsPadding(WindowInsets.safeDrawing),
         contentAlignment = Alignment.Center
     ) {
+        val isWide = maxWidth > maxHeight && maxWidth >= 560.dp
+
         Column(
             modifier = Modifier
-                .widthIn(max = 460.dp)
+                .widthIn(max = if (isWide) 840.dp else 460.dp)
                 .verticalScroll(rememberScrollState())
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
                 text = headerTitle,
-                style = MaterialTheme.typography.displayMedium.copy(letterSpacing = 2.8.sp),
+                style = MaterialTheme.typography.displaySmall.copy(letterSpacing = 2.4.sp, fontWeight = FontWeight.Bold),
                 color = headerColor,
                 textAlign = TextAlign.Center
             )
             GothicDivider(color = headerColor)
-            snap.choices.forEach { opt ->
-                val accent = Color(opt.accentHex)
-                val botAccent = when (opt.kind) {
-                    ChoiceKind.SYNERGY -> ShieldCyan
-                    ChoiceKind.PACT -> BellAmethyst
-                    ChoiceKind.ARTIFACT -> EmberGold
-                    ChoiceKind.EVOLUTION -> EmberCopper
-                }
-                GothicPanel(
-                    topAccent = accent,
-                    bottomAccent = botAccent,
-                    contentPadding = 16.dp,
-                    onClick = { onSelect(opt) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("choice_${opt.id}")
+
+            if (isWide && snap.choices.size in 2..3) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            BadgeChip(opt.branch, accent)
-                            BadgeChip(opt.rarity.label, Color(opt.rarity.accentHex))
-                        }
-                        Text(
-                            text = opt.title,
-                            style = MaterialTheme.typography.titleLarge,
-                            color = BoneText
+                    snap.choices.forEach { opt ->
+                        ChoiceOptionCard(
+                            opt = opt,
+                            onSelect = onSelect,
+                            modifier = Modifier.weight(1f)
                         )
-                        Text(
-                            text = opt.description,
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = AshText
+                    }
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    snap.choices.forEach { opt ->
+                        ChoiceOptionCard(
+                            opt = opt,
+                            onSelect = onSelect,
+                            modifier = Modifier.fillMaxWidth()
                         )
                     }
                 }
@@ -854,8 +1292,51 @@ fun ChoiceOverlay(
                 accent = ShieldCyan,
                 tag = "reroll_button",
                 enabled = snap.rerollsRemaining > 0,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.widthIn(max = 320.dp).fillMaxWidth(),
                 onClick = onReroll
+            )
+        }
+    }
+}
+
+@Composable
+private fun ChoiceOptionCard(
+    opt: UpgradeOption,
+    onSelect: (UpgradeOption) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val accent = Color(opt.accentHex)
+    val botAccent = when (opt.kind) {
+        ChoiceKind.SYNERGY -> ShieldCyan
+        ChoiceKind.PACT -> BellAmethyst
+        ChoiceKind.ARTIFACT -> EmberGold
+        ChoiceKind.EVOLUTION -> EmberCopper
+    }
+    GothicPanel(
+        topAccent = accent,
+        bottomAccent = botAccent,
+        contentPadding = 12.dp,
+        onClick = { onSelect(opt) },
+        modifier = modifier.testTag("choice_${opt.id}")
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                BadgeChip(opt.branch, accent)
+                BadgeChip(opt.rarity.label, Color(opt.rarity.accentHex))
+            }
+            Text(
+                text = opt.title,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                color = BoneText
+            )
+            Text(
+                text = opt.description,
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.5.sp, lineHeight = 15.sp),
+                color = AshText
             )
         }
     }
@@ -878,13 +1359,15 @@ fun ResultCardOverlay(
     }
     val topCol = if (result.isNewPb) EmberGold else ThreatCrimson
 
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(AbyssVoid.copy(alpha = 0.86f))
             .windowInsetsPadding(WindowInsets.safeDrawing),
         contentAlignment = Alignment.Center
     ) {
+        val isWide = maxWidth > maxHeight && maxWidth >= 560.dp
+
         EmberArtImage(
             resId = EmberArt.menuAltar,
             contentDescription = "Tło relikwiarza",
@@ -905,31 +1388,50 @@ fun ResultCardOverlay(
         GothicPanel(
             topAccent = topCol,
             bottomAccent = BellAmethystBright,
-            contentPadding = 20.dp,
+            contentPadding = 16.dp,
             modifier = Modifier
-                .padding(18.dp)
-                .widthIn(max = 430.dp)
+                .padding(14.dp)
+                .widthIn(max = if (isWide) 640.dp else 430.dp)
                 .fillMaxWidth()
         ) {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text(
-                    text = if (result.isNewPb) stringResource(R.string.result_new_pb) else stringResource(R.string.result_title),
-                    style = MaterialTheme.typography.displayMedium.copy(letterSpacing = 2.6.sp),
-                    color = topCol,
-                    textAlign = TextAlign.Center
-                )
-                Text(
-                    text = formatRunTime(result.timeSec),
-                    style = MaterialTheme.typography.displayLarge.copy(
-                        fontFamily = MaterialTheme.typography.labelLarge.fontFamily,
-                        fontSize = 38.sp
-                    ),
-                    color = BoneText
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = if (isWide) Arrangement.SpaceBetween else Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (result.isNewPb) stringResource(R.string.result_new_pb) else stringResource(R.string.result_title),
+                        style = MaterialTheme.typography.headlineMedium.copy(letterSpacing = 2.4.sp, fontWeight = FontWeight.Bold),
+                        color = topCol,
+                        textAlign = TextAlign.Center
+                    )
+                    if (isWide) {
+                        Text(
+                            text = formatRunTime(result.timeSec),
+                            style = MaterialTheme.typography.displaySmall.copy(
+                                fontFamily = MaterialTheme.typography.labelLarge.fontFamily,
+                                fontSize = 30.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = BoneText
+                        )
+                    }
+                }
+                if (!isWide) {
+                    Text(
+                        text = formatRunTime(result.timeSec),
+                        style = MaterialTheme.typography.displayLarge.copy(
+                            fontFamily = MaterialTheme.typography.labelLarge.fontFamily,
+                            fontSize = 36.sp
+                        ),
+                        color = BoneText
+                    )
+                }
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -944,23 +1446,15 @@ fun ResultCardOverlay(
                     }
                 }
 
-                if (result.newBestiaryTiers.isNotEmpty()) {
+                if (result.newBestiaryTiers.isNotEmpty() || result.artifactsCollected.isNotEmpty()) {
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        result.newBestiaryTiers.take(3).forEach { tierLabel ->
+                        result.newBestiaryTiers.take(2).forEach { tierLabel ->
                             BadgeChip("BESTIARIUSZ: $tierLabel", EmberGold)
                         }
-                    }
-                }
-
-                if (result.artifactsCollected.isNotEmpty()) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        result.artifactsCollected.take(4).forEach { artName ->
+                        result.artifactsCollected.take(3).forEach { artName ->
                             BadgeChip("❖ $artName", ShieldCyan)
                         }
                     }
@@ -976,16 +1470,24 @@ fun ResultCardOverlay(
                     ResultStat("ZABÓJSTWA", "${result.kills}", BoneText)
                     ResultStat("BOSSY", "${result.bossesKilled}", ThreatCrimson)
                     ResultStat("ELITY", "${result.elitesKilled}", EmberCopper)
+                    if (isWide) {
+                        ResultStat("SERIA", "×${result.maxStreak}", BellAmethystBright)
+                        ResultStat("ID. ZRYW", "${result.perfectDashes}", ShieldCyan)
+                        ResultStat("PAROW.", "${result.parries}", EmberGold)
+                        ResultStat("TEMPO", "${"%.2f".format(result.maxTempo)}×", ThreatCrimson)
+                    }
                 }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly
-                ) {
-                    ResultStat("SERIA", "×${result.maxStreak}", BellAmethystBright)
-                    ResultStat("ID. ZRYW", "${result.perfectDashes}", ShieldCyan)
-                    ResultStat("PAROW.", "${result.parries}", EmberGold)
-                    ResultStat("TEMPO", "${"%.2f".format(result.maxTempo)}×", ThreatCrimson)
+                if (!isWide) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly
+                    ) {
+                        ResultStat("SERIA", "×${result.maxStreak}", BellAmethystBright)
+                        ResultStat("ID. ZRYW", "${result.perfectDashes}", ShieldCyan)
+                        ResultStat("PAROW.", "${result.parries}", EmberGold)
+                        ResultStat("TEMPO", "${"%.2f".format(result.maxTempo)}×", ThreatCrimson)
+                    }
                 }
 
                 val wepPart = if (result.weaponUsed.isNotBlank()) "  ·  ${result.weaponUsed}" else ""
@@ -995,19 +1497,41 @@ fun ResultCardOverlay(
                     color = AshText,
                     textAlign = TextAlign.Center
                 )
-                GothicRitualButton(
-                    text = stringResource(R.string.result_rematch),
-                    tag = "rematch_button",
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = onRematch
-                )
-                GothicSecondaryButton(
-                    text = stringResource(R.string.pause_menu),
-                    accent = BellAmethystBright,
-                    tag = "result_menu_button",
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = onMenu
-                )
+
+                if (isWide) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        GothicRitualButton(
+                            text = stringResource(R.string.result_rematch),
+                            tag = "rematch_button",
+                            modifier = Modifier.weight(1.3f).height(48.dp),
+                            onClick = onRematch
+                        )
+                        GothicSecondaryButton(
+                            text = stringResource(R.string.pause_menu),
+                            accent = BellAmethystBright,
+                            tag = "result_menu_button",
+                            modifier = Modifier.weight(1f),
+                            onClick = onMenu
+                        )
+                    }
+                } else {
+                    GothicRitualButton(
+                        text = stringResource(R.string.result_rematch),
+                        tag = "rematch_button",
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = onRematch
+                    )
+                    GothicSecondaryButton(
+                        text = stringResource(R.string.pause_menu),
+                        accent = BellAmethystBright,
+                        tag = "result_menu_button",
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = onMenu
+                    )
+                }
             }
         }
     }

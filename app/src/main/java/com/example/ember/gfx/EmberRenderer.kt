@@ -66,18 +66,24 @@ class EmberRenderer(
     private var progEmissive: GlProgram? = null
     private var progShaft: GlProgram? = null
     private var progFlame: GlProgram? = null
-    private var progBloomExtract: GlProgram? = null
-    private var progBloomBlur: GlProgram? = null
+    private var progBloomDown: GlProgram? = null
+    private var progBloomUp: GlProgram? = null
+    private var progChromatic: GlProgram? = null
     private var progComposite: GlProgram? = null
 
-    // Render Graph FBOs
+    // Render Graph FBOs (Scene HDR -> Dual-Kawase Bloom Pyramid -> HDR Chromatic Impact -> Screen)
     private var sceneFbo = 0
     private var sceneColorTex = 0
     private var sceneDepthRbo = 0
-    private var bloomFboA = 0
-    private var bloomTexA = 0
-    private var bloomFboB = 0
-    private var bloomTexB = 0
+    private var caFbo = 0
+    private var caTex = 0
+    private val maxBloomMips = 5
+    private val bloomDownFbos = IntArray(maxBloomMips)
+    private val bloomDownTexs = IntArray(maxBloomMips)
+    private val bloomUpFbos = IntArray(maxBloomMips - 1)
+    private val bloomUpTexs = IntArray(maxBloomMips - 1)
+    private val bloomMipW = IntArray(maxBloomMips)
+    private val bloomMipH = IntArray(maxBloomMips)
     private var shadowFbo = 0
     private var shadowTex = 0
     private var activeShadowSize = 0
@@ -146,8 +152,9 @@ class EmberRenderer(
         progEmissive = null
         progShaft = null
         progFlame = null
-        progBloomExtract = null
-        progBloomBlur = null
+        progBloomDown = null
+        progBloomUp = null
+        progChromatic = null
         progComposite = null
         programInitStep = 0
 
@@ -180,8 +187,8 @@ class EmberRenderer(
         }
 
         // Incrementally compile GLSL programs across subsequent frames so no single frame stalls
-        if (programInitStep < 12) {
-            compileNextPrograms(2)
+        if (programInitStep < 13) {
+            compileNextPrograms(3)
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
             GLES30.glViewport(0, 0, screenW, screenH)
             GLES30.glClearColor(0.008f, 0.006f, 0.010f, 1f)
@@ -303,62 +310,124 @@ class EmberRenderer(
             }
         }
 
-        // PASS 3: Selective HDR Bloom Pyramid (tight 2-pass cap when auto-res is active for higher FPS)
-        val bloomPasses = if (currentAutoRes) minOf(currentPreset.bloomPasses, 2) else currentPreset.bloomPasses
-        if (bloomPasses > 0 && bloomFboA != 0 && bloomFboB != 0) {
-            val bw = (renderW / 2).coerceAtLeast(1)
-            val bh = (renderH / 2).coerceAtLeast(1)
-            GLES30.glDisable(GLES30.GL_DEPTH_TEST)
-            GLES30.glViewport(0, 0, bw, bh)
+        val shakeScale = if (sim.settings.reducedShake) 0.22f else 1f
+        val critScale = if (sim.settings.reducedShake) 0.42f else 1f
+        val rawImpact = sim.weaponImpactIntensity.coerceIn(0f, 1.4f)
+        val impactScaled = rawImpact * shakeScale
 
-            // Extract HDR > 1.0
-            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, bloomFboA)
-            val ext = progBloomExtract!!
-            ext.use()
-            GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
-            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, sceneColorTex)
-            GLES30.glUniform1i(ext.loc("uTex"), 0)
-            meshes?.fullscreenQuad?.draw()
-
-            val blur = progBloomBlur!!
-            blur.use()
-            GLES30.glUniform1i(blur.loc("uTex"), 0)
-            for (p in 0 until bloomPasses) {
-                // Horizontal blur A -> B
-                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, bloomFboB)
-                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, bloomTexA)
-                GLES30.glUniform2f(blur.loc("uDir"), 1.0f / bw, 0f)
-                meshes?.fullscreenQuad?.draw()
-
-                // Vertical blur B -> A
-                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, bloomFboA)
-                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, bloomTexB)
-                GLES30.glUniform2f(blur.loc("uDir"), 0f, 1.0f / bh)
-                meshes?.fullscreenQuad?.draw()
+        var impUvX = 0.5f
+        var impUvY = 0.5f
+        if (rawImpact > 0.01f && sim.mode == GameMode.PLAYING) {
+            if (projectWorldToScreen(sim.weaponImpactX, sim.weaponImpactY, sim.weaponImpactZ)) {
+                impUvX = projOutX.coerceIn(0.12f, 0.88f)
+                impUvY = (1f - projOutY).coerceIn(0.12f, 0.88f)
             }
-            GLES30.glEnable(GLES30.GL_DEPTH_TEST)
         }
 
-        // PASS 4: Final Composite (ACES Filmic + Refraction + Chromatic Aberration + FXAA + Grayscale)
+        // PASS 3: Dual-Kawase Bloom Pyramid (Karis-averaged HDR prefilter + Downsample -> 8-tap Tent Upsample)
+        val maxMips = if (currentAutoRes) minOf(4, maxBloomMips) else maxBloomMips
+        val bloomMips = if (currentPreset.bloomPasses <= 0) 0 else (currentPreset.bloomPasses + 1).coerceIn(2, maxMips)
+        if (bloomMips > 0 && bloomDownFbos[0] != 0 && bloomUpFbos[0] != 0) {
+            GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+            val down = progBloomDown!!
+            down.use()
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+            GLES30.glUniform1i(down.loc("uTex"), 0)
+            GLES30.glUniform1f(down.loc("uThreshold"), max(0.74f, 1.12f - impactScaled * 0.28f))
+            GLES30.glUniform1f(down.loc("uKnee"), 0.48f)
+
+            for (k in 0 until bloomMips) {
+                val srcTex = if (k == 0) sceneColorTex else bloomDownTexs[k - 1]
+                val srcW = if (k == 0) renderW else bloomMipW[k - 1]
+                val srcH = if (k == 0) renderH else bloomMipH[k - 1]
+                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, bloomDownFbos[k])
+                GLES30.glViewport(0, 0, bloomMipW[k], bloomMipH[k])
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, srcTex)
+                GLES30.glUniform2f(down.loc("uTexelSize"), 1f / srcW, 1f / srcH)
+                GLES30.glUniform1f(down.loc("uIsFirstPass"), if (k == 0) 1f else 0f)
+                meshes?.fullscreenQuad?.draw()
+            }
+
+            val up = progBloomUp!!
+            up.use()
+            GLES30.glUniform1i(up.loc("uLowTex"), 0)
+            GLES30.glUniform1i(up.loc("uHighTex"), 1)
+            val scatter = (0.64f + impactScaled * 0.14f + sim.bloodEmber * 0.06f).coerceIn(0.55f, 0.86f)
+            GLES30.glUniform1f(up.loc("uScatter"), scatter)
+
+            for (k in (bloomMips - 2) downTo 0) {
+                val lowTex = if (k == bloomMips - 2) bloomDownTexs[k + 1] else bloomUpTexs[k + 1]
+                val highTex = bloomDownTexs[k]
+                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, bloomUpFbos[k])
+                GLES30.glViewport(0, 0, bloomMipW[k], bloomMipH[k])
+                GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, lowTex)
+                GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, highTex)
+                GLES30.glUniform2f(up.loc("uHalfPixel"), 0.75f / bloomMipW[k + 1], 0.75f / bloomMipH[k + 1])
+                meshes?.fullscreenQuad?.draw()
+            }
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        }
+
+        // PASS 4: Linear HDR Cosmic-Horror Chromatic Aberration & Weapon Impact Distortion Pass
+        var finalSceneTex = sceneColorTex
+        val caProg = progChromatic
+        if (caProg != null && caFbo != 0) {
+            GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, caFbo)
+            GLES30.glViewport(0, 0, renderW, renderH)
+            caProg.use()
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, sceneColorTex)
+            GLES30.glUniform1i(caProg.loc("uScene"), 0)
+            GLES30.glUniform2f(caProg.loc("uTexelSize"), 1f / renderW, 1f / renderH)
+            GLES30.glUniform2f(caProg.loc("uImpactOrigin"), impUvX, impUvY)
+            GLES30.glUniform3f(
+                caProg.loc("uImpactColor"),
+                sim.weaponImpactColorR,
+                sim.weaponImpactColorG,
+                sim.weaponImpactColorB
+            )
+            GLES30.glUniform1f(caProg.loc("uWeaponImpact"), impactScaled)
+            GLES30.glUniform1f(caProg.loc("uTime"), sim.menuOrbitTime)
+            GLES30.glUniform1f(caProg.loc("uShockwave"), sim.shockwaveDistort * shakeScale)
+            GLES30.glUniform1f(caProg.loc("uAberration"), sim.chromaticAberration * shakeScale)
+            GLES30.glUniform1f(caProg.loc("uCriticalHealth"), sim.criticalHealthIntensity * critScale)
+            GLES30.glUniform1f(caProg.loc("uDamageDistort"), sim.heavyDamageDistort * shakeScale)
+            GLES30.glUniform1f(caProg.loc("uSpeedPulse"), sim.speedPulse * shakeScale)
+            GLES30.glUniform1f(caProg.loc("uPerfectDash"), sim.perfectDashFlash)
+            meshes?.fullscreenQuad?.draw()
+            finalSceneTex = caTex
+        }
+
+        // PASS 5: Final ACES Filmic Composite (Dual-Kawase Bloom + FXAA + Vignette + Gamma + Grayscale)
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
         GLES30.glViewport(0, 0, screenW, screenH)
         GLES30.glDisable(GLES30.GL_DEPTH_TEST)
         val comp = progComposite!!
         comp.use()
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, sceneColorTex)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, finalSceneTex)
         GLES30.glUniform1i(comp.loc("uScene"), 0)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, if (bloomPasses > 0) bloomTexA else sceneColorTex)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, if (bloomMips > 0) bloomUpTexs[0] else finalSceneTex)
         GLES30.glUniform1i(comp.loc("uBloom"), 1)
         GLES30.glUniform2f(comp.loc("uTexelSize"), 1f / renderW, 1f / renderH)
-        GLES30.glUniform1f(comp.loc("uBloomStrength"), if (bloomPasses > 0) 0.42f + sim.bloodEmber * 0.16f else 0f)
+        GLES30.glUniform2f(comp.loc("uImpactOrigin"), impUvX, impUvY)
+        GLES30.glUniform3f(
+            comp.loc("uImpactColor"),
+            sim.weaponImpactColorR,
+            sim.weaponImpactColorG,
+            sim.weaponImpactColorB
+        )
+        GLES30.glUniform1f(
+            comp.loc("uBloomStrength"),
+            if (bloomMips > 0) 0.44f + sim.bloodEmber * 0.14f + impactScaled * 0.22f else 0f
+        )
+        GLES30.glUniform1f(comp.loc("uWeaponImpact"), impactScaled)
         GLES30.glUniform1f(comp.loc("uHdrEnabled"), if (sim.settings.hdrEnabled) 1f else 0f)
-        val shakeScale = if (sim.settings.reducedShake) 0.22f else 1f
-        val critScale = if (sim.settings.reducedShake) 0.42f else 1f
         GLES30.glUniform1f(comp.loc("uTime"), sim.menuOrbitTime)
-        GLES30.glUniform1f(comp.loc("uShockwave"), sim.shockwaveDistort * shakeScale)
-        GLES30.glUniform1f(comp.loc("uAberration"), sim.chromaticAberration * shakeScale)
         GLES30.glUniform1f(comp.loc("uCriticalHealth"), sim.criticalHealthIntensity * critScale)
         GLES30.glUniform1f(comp.loc("uDamageDistort"), sim.heavyDamageDistort * shakeScale)
         GLES30.glUniform1f(comp.loc("uSpeedPulse"), sim.speedPulse * shakeScale)
@@ -521,9 +590,10 @@ class EmberRenderer(
                 6 -> progEmissive = GlProgram(ShaderSources.EMISSIVE_VS, ShaderSources.EMISSIVE_FS)
                 7 -> progShaft = GlProgram(ShaderSources.SHAFT_VS, ShaderSources.SHAFT_FS)
                 8 -> progFlame = GlProgram(ShaderSources.FLAME_VS, ShaderSources.FLAME_FS)
-                9 -> progBloomExtract = GlProgram(ShaderSources.QUAD_VS, ShaderSources.BLOOM_EXTRACT_FS)
-                10 -> progBloomBlur = GlProgram(ShaderSources.QUAD_VS, ShaderSources.BLOOM_BLUR_FS)
-                11 -> progComposite = GlProgram(ShaderSources.QUAD_VS, ShaderSources.COMPOSITE_ACES_FS)
+                9 -> progBloomDown = GlProgram(ShaderSources.QUAD_VS, ShaderSources.BLOOM_DOWNSAMPLE_FS)
+                10 -> progBloomUp = GlProgram(ShaderSources.QUAD_VS, ShaderSources.BLOOM_UPSAMPLE_FS)
+                11 -> progChromatic = GlProgram(ShaderSources.QUAD_VS, ShaderSources.CHROMATIC_IMPACT_FS)
+                12 -> progComposite = GlProgram(ShaderSources.QUAD_VS, ShaderSources.COMPOSITE_ACES_FS)
                 else -> return
             }
             programInitStep++
@@ -1323,13 +1393,32 @@ class EmberRenderer(
     }
 
     private fun allocateHdrAndBloom(internalFmt: Int, type: Int): Boolean {
-        val fbos = IntArray(3)
-        val texs = IntArray(3)
-        GLES30.glGenFramebuffers(3, fbos, 0)
-        GLES30.glGenTextures(3, texs, 0)
+        val totalMips = maxBloomMips + (maxBloomMips - 1) // 5 down + 4 up = 9
+        val totalFbos = 2 + totalMips // sceneFbo + caFbo + bloom mips
+        val fbos = IntArray(totalFbos)
+        val texs = IntArray(totalFbos)
+        GLES30.glGenFramebuffers(totalFbos, fbos, 0)
+        GLES30.glGenTextures(totalFbos, texs, 0)
 
         sceneFbo = fbos[0]
         sceneColorTex = texs[0]
+        caFbo = fbos[1]
+        caTex = texs[1]
+
+        // Assign Bloom FBOs/Textures upfront so deleteFbos() always frees all handles cleanly on fallback
+        var cursor = 2
+        for (k in 0 until maxBloomMips) {
+            bloomDownFbos[k] = fbos[cursor]
+            bloomDownTexs[k] = texs[cursor]
+            cursor++
+        }
+        for (k in 0 until (maxBloomMips - 1)) {
+            bloomUpFbos[k] = fbos[cursor]
+            bloomUpTexs[k] = texs[cursor]
+            cursor++
+        }
+
+        // Scene HDR Color + Depth
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, sceneColorTex)
         GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, internalFmt, renderW, renderH, 0, GLES30.GL_RGBA, type, null)
         setupLinearClamp()
@@ -1347,20 +1436,43 @@ class EmberRenderer(
             return false
         }
 
-        // Bloom ping-pong FBOs (half-res)
-        val bw = (renderW / 2).coerceAtLeast(160)
-        val bh = (renderH / 2).coerceAtLeast(120)
-        bloomFboA = fbos[1]; bloomTexA = texs[1]
-        bloomFboB = fbos[2]; bloomTexB = texs[2]
-        for (pair in listOf(bloomFboA to bloomTexA, bloomFboB to bloomTexB)) {
-            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, pair.second)
-            GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, internalFmt, bw, bh, 0, GLES30.GL_RGBA, type, null)
+        // Chromatic Aberration & Impact HDR Intermediate Target
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, caTex)
+        GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, internalFmt, renderW, renderH, 0, GLES30.GL_RGBA, type, null)
+        setupLinearClamp()
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, caFbo)
+        GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, GLES30.GL_TEXTURE_2D, caTex, 0)
+        if (GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER) != GLES30.GL_FRAMEBUFFER_COMPLETE) {
+            return false
+        }
+
+        // Dual-Kawase Mip Pyramid (1/2 -> 1/4 -> 1/8 -> 1/16 -> 1/32)
+        var mw = (renderW / 2).coerceAtLeast(16)
+        var mh = (renderH / 2).coerceAtLeast(16)
+        for (k in 0 until maxBloomMips) {
+            bloomMipW[k] = mw
+            bloomMipH[k] = mh
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, bloomDownTexs[k])
+            GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, internalFmt, mw, mh, 0, GLES30.GL_RGBA, type, null)
             setupLinearClamp()
-            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, pair.first)
-            GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, GLES30.GL_TEXTURE_2D, pair.second, 0)
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, bloomDownFbos[k])
+            GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, GLES30.GL_TEXTURE_2D, bloomDownTexs[k], 0)
             if (GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER) != GLES30.GL_FRAMEBUFFER_COMPLETE) {
                 return false
             }
+
+            if (k < maxBloomMips - 1) {
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, bloomUpTexs[k])
+                GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, internalFmt, mw, mh, 0, GLES30.GL_RGBA, type, null)
+                setupLinearClamp()
+                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, bloomUpFbos[k])
+                GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, GLES30.GL_TEXTURE_2D, bloomUpTexs[k], 0)
+                if (GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER) != GLES30.GL_FRAMEBUFFER_COMPLETE) {
+                    return false
+                }
+            }
+            mw = (mw / 2).coerceAtLeast(8)
+            mh = (mh / 2).coerceAtLeast(8)
         }
         return true
     }
@@ -1373,13 +1485,29 @@ class EmberRenderer(
     }
 
     private fun deleteFbos() {
-        val fbos = intArrayOf(sceneFbo, bloomFboA, bloomFboB, shadowFbo).filter { it != 0 }.toIntArray()
+        val fbos = buildList {
+            if (sceneFbo != 0) add(sceneFbo)
+            if (caFbo != 0) add(caFbo)
+            if (shadowFbo != 0) add(shadowFbo)
+            bloomDownFbos.forEach { if (it != 0) add(it) }
+            bloomUpFbos.forEach { if (it != 0) add(it) }
+        }.toIntArray()
         if (fbos.isNotEmpty()) GLES30.glDeleteFramebuffers(fbos.size, fbos, 0)
-        val texs = intArrayOf(sceneColorTex, bloomTexA, bloomTexB, shadowTex).filter { it != 0 }.toIntArray()
+
+        val texs = buildList {
+            if (sceneColorTex != 0) add(sceneColorTex)
+            if (caTex != 0) add(caTex)
+            if (shadowTex != 0) add(shadowTex)
+            bloomDownTexs.forEach { if (it != 0) add(it) }
+            bloomUpTexs.forEach { if (it != 0) add(it) }
+        }.toIntArray()
         if (texs.isNotEmpty()) GLES30.glDeleteTextures(texs.size, texs, 0)
+
         if (sceneDepthRbo != 0) GLES30.glDeleteRenderbuffers(1, intArrayOf(sceneDepthRbo), 0)
-        sceneFbo = 0; bloomFboA = 0; bloomFboB = 0; shadowFbo = 0
-        sceneColorTex = 0; bloomTexA = 0; bloomTexB = 0; shadowTex = 0; sceneDepthRbo = 0
+        sceneFbo = 0; caFbo = 0; shadowFbo = 0
+        sceneColorTex = 0; caTex = 0; shadowTex = 0; sceneDepthRbo = 0
+        bloomDownFbos.fill(0); bloomDownTexs.fill(0)
+        bloomUpFbos.fill(0); bloomUpTexs.fill(0)
     }
 
     private fun lerp3(a: Float, b: Float, c: Float, t: Float): Float =
@@ -1391,7 +1519,7 @@ class EmberRenderer(
         textures?.release()
         listOf(
             progShadow, progSky, progFloor, progArena, progEnemy, progWeapon,
-            progEmissive, progShaft, progFlame, progBloomExtract, progBloomBlur, progComposite
+            progEmissive, progShaft, progFlame, progBloomDown, progBloomUp, progChromatic, progComposite
         ).forEach { it?.release() }
     }
 }
