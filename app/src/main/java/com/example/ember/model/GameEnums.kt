@@ -113,6 +113,26 @@ enum class PlayerClass(
     )
 }
 
+fun PlayerClass.altFireName(): String = when (this) {
+    PlayerClass.WANDERER -> "ROZŁUP"
+    PlayerClass.LANCER -> "RAIL"
+    PlayerClass.REAPER -> "SALWA"
+    PlayerClass.CANTOR -> "REZON"
+    PlayerClass.ORACLE_HUNTER -> "PIĘTNO"
+    PlayerClass.PENITENT -> "WYROK"
+    PlayerClass.WARDEN -> "BASTION"
+}
+
+fun PlayerClass.altFireDescription(): String = when (this) {
+    PlayerClass.WANDERER -> "Ciężki pocisk przebijający kilka celów."
+    PlayerClass.LANCER -> "Potrójna salwa przebijających wiązek."
+    PlayerClass.REAPER -> "Szeroki, bliski stożek odłamków."
+    PlayerClass.CANTOR -> "Fala dźwięku rani i ogłusza pobliskich wrogów."
+    PlayerClass.ORACLE_HUNTER -> "Piętno nakłada krytyczne oznaczenie i wyzwala iskry."
+    PlayerClass.PENITENT -> "Skoncentrowany pocisk z wysokimi obrażeniami."
+    PlayerClass.WARDEN -> "Impuls obronny odpycha napastników i odnawia tarczę."
+}
+
 enum class EnemyKind(
     val id: Int,
     val title: String,
@@ -153,11 +173,42 @@ enum class EnemyKind(
         980f, 2.25f, 2.6f, true,
         "Tytaniczna istota z płonącym okiem i wirującymi pierścieniami. W II fazie przywołuje burzę pocisków i sługi.",
         "Korzystaj z Pylonów, Idealnego Zrywu i parowania Dzwonem. Pokonanie daje +1 maks. tarczę i fontannę klejnotów."
+    ),
+    BRUTE(
+        5, "Brute", "Rozbijacz Bazaltu",
+        230f, 1.42f, 3.45f, false,
+        "Ciężki kolos z pancerzem z bazaltu. Sygnalizuje szarżę, a potem rozbija podłoże falą uderzeniową.",
+        "Nie uciekaj po prostej. Zmyłka w bok po rozbłysku przerywa jego linię natarcia."
+    ),
+    WRAITH(
+        6, "Wraith", "Widmo Rozdarcia",
+        92f, 0.82f, 5.7f, false,
+        "Smukły łowca fazowy, który obiega gracza i znika przed krótką, wachlarzową salwą.",
+        "Pilnuj radaru. Po teleportacji jest krótko odsłonięty i podatny na serię."
+    ),
+    MORTAR(
+        7, "Mortar", "Moździerz Pustki",
+        170f, 1.05f, 2.15f, false,
+        "Ciężki artylerzysta trzyma dystans i oznacza fragment areny przed ostrzałem z góry.",
+        "Nie stój w czerwonym kręgu. Przerwij przygotowanie strzału lub zmień pozycję."
+    ),
+    RIFTWEAVER(
+        8, "Riftweaver", "Tkacz Szczelin",
+        205f, 1.18f, 3.15f, false,
+        "Kapłan szczelin krąży wokół celu, wypluwa spiralne pociski i okresowo przyzywa sługi.",
+        "Priorytetowy cel. Długie ignorowanie Tkacza szybko zamienia arenę w pułapkę."
+    ),
+    GATEKEEPER(
+        9, "Gatekeeper", "Strażnik Bram Zaćmienia",
+        1480f, 2.58f, 2.25f, true,
+        "Strażnik poziomu zamyka przejścia ścianami energii, rozrzuca kliny pocisków i przyzywa elitarną eskortę.",
+        "Obserwuj telegraphy, przeskakuj przez szczeliny w ścianach i atakuj po zakończeniu salwy."
     );
 
     val bestiaryThresholds: IntArray
         get() = when (this) {
             ARCHON -> intArrayOf(1, 3, 7)
+            GATEKEEPER -> intArrayOf(1, 2, 5)
             CULTIST -> intArrayOf(10, 30, 70)
             else -> intArrayOf(15, 45, 100)
         }
@@ -192,6 +243,11 @@ enum class EnemyKind(
             ORACLE -> "${prefix}+${eff * 5}% obr. krytycznych"
             CULTIST -> "${prefix}−${String.format(java.util.Locale.US, "%.1f", eff * 0.6f)} s Dzwonu, +${eff * 6}% Odłamków"
             ARCHON -> "${prefix}+${eff * 7}% obr. w bossów, +${eff * 12} Odłamków za Archona"
+            BRUTE -> "${prefix}+${eff * 6}% obrażeń przeciw ciężkim wrogom"
+            WRAITH -> "${prefix}+${eff * 0.25f} s dłuższego okna po teleportacji"
+            MORTAR -> "${prefix}+${eff * 6}% odporności na ostrzał obszarowy"
+            RIFTWEAVER -> "${prefix}+${eff * 5}% obrażeń przeciw przyzwanym sługom"
+            GATEKEEPER -> "${prefix}+${eff * 8}% obrażeń w Strażników, +${eff * 18} Odłamków za Strażnika"
         }
     }
 }
@@ -200,7 +256,10 @@ enum class EliteAffix(val label: String, val colorHex: Long) {
     NONE("", 0x00000000),
     ARMORED("Pancerna", 0xFF2DCAD9),
     FRENZIED("Szalona", 0xFFFFB703),
-    BLOOD("Krwawa", 0xFFE83340)
+    BLOOD("Krwawa", 0xFFE83340),
+    PHASED("Fazowa", 0xFF39D2C0),
+    BROOD("Rojowa", 0xFFFFC86B),
+    VOIDBOUND("Pustki", 0xFFC77DFF)
 }
 
 enum class StatusFlags(val bit: Int) {
@@ -378,5 +437,11 @@ data class HudSnapshot(
     val hdrActive: Boolean = false,
     val damageNumbers: List<DamageNumberHud> = emptyList(),
     val enemyMarkers: List<EnemyMarkerHud> = emptyList(),
-    val radarBlips: List<RadarBlipHud> = emptyList()
+    val radarBlips: List<RadarBlipHud> = emptyList(),
+    val altFireCharge: Float = 1f,
+    val altFireLabel: String = "ALT",
+    val altFireDescription: String = "",
+    val classAbilityHint: String = "",
+    val worldEventLabel: String = "",
+    val worldEventProgress: Float = 0f
 )

@@ -71,6 +71,13 @@ class MeshLibrary {
     val oracle = ProceduralMeshes.enemyOracle()
     val cultist = ProceduralMeshes.enemyCultist()
     val archon = ProceduralMeshes.enemyArchon()
+    val brute = ProceduralMeshes.enemyBrute()
+    val wraith = ProceduralMeshes.enemyWraith()
+    val mortar = ProceduralMeshes.enemyMortar()
+    val riftweaver = ProceduralMeshes.enemyRiftweaver()
+    val gatekeeper = ProceduralMeshes.enemyGatekeeper()
+    val hazardRing = ProceduralMeshes.hazardRing()
+    val hazardSpire = ProceduralMeshes.hazardSpire()
     val brazier = ProceduralMeshes.brazier()
     val brazierFlame = ProceduralMeshes.brazierFlame()
     val pylon = ProceduralMeshes.arcanePylon()
@@ -87,7 +94,8 @@ class MeshLibrary {
     fun release() {
         listOf(
             arenaFloor, column, obelisk, cathedralArch, banner, bell,
-            squid, spider, oracle, cultist, archon, brazier, brazierFlame, pylon,
+            squid, spider, oracle, cultist, archon, brute, wraith, mortar, riftweaver, gatekeeper,
+            hazardRing, hazardSpire, brazier, brazierFlame, pylon,
             weapon, weaponLancer, weaponReaper, weaponCantor,
             gem, sphere, lightShaft, pedestal, fullscreenQuad
         ).forEach { it.release() }
@@ -509,6 +517,124 @@ object ProceduralMeshes {
             mb.addTaperedSpike(ca * 0.72f, -0.95f, sa * 0.72f, mx, -2.35f, mz, 0.28f, 0.16f, 5)
             mb.addTaperedSpike(mx, -2.35f, mz, ca * 1.1f, -3.95f, sa * 1.1f, 0.16f, 0.03f, 5)
         }
+        return mb.build()
+    }
+
+    fun enemyBrute(): MeshBuffer {
+        val mb = MeshBuilder()
+        // Broad basalt juggernaut torso, layered chest plate and squared helmet.
+        mb.addBox(0f, 0.05f, 0f, 0.92f, 1.18f, 0.66f)
+        mb.addBox(0f, 0.72f, -0.02f, 1.18f, 0.48f, 0.72f)
+        mb.addBox(0f, 1.05f, -0.04f, 0.48f, 0.54f, 0.46f)
+        mb.addBox(0f, 0.12f, -0.48f, 0.32f, 0.35f, 0.12f)
+        for (side in -1..1 step 2) {
+            mb.addBox(side * 0.72f, 0.55f, 0f, 0.35f, 0.42f, 0.55f)
+            mb.addTaperedSpike(side * 0.72f, 0.85f, -0.1f, side * 1.02f, 1.5f, -0.35f, 0.22f, 0.02f, 5)
+            mb.addBox(side * 0.36f, -0.86f, 0.03f, 0.26f, 0.64f, 0.28f)
+        }
+        mb.addTaperedSpike(-0.2f, 1.05f, -0.1f, -0.42f, 1.62f, -0.25f, 0.12f, 0.015f, 5)
+        mb.addTaperedSpike(0.2f, 1.05f, -0.1f, 0.42f, 1.62f, -0.25f, 0.12f, 0.015f, 5)
+        return mb.build()
+    }
+
+    fun enemyWraith(): MeshBuffer {
+        val mb = MeshBuilder()
+        // Narrow floating specter with a hooded skull, rib cage and trailing phase ribbons.
+        mb.addLathe(
+            floatArrayOf(0.06f, 0.34f, 0.52f, 0.42f, 0.24f, 0.03f),
+            floatArrayOf(1.42f, 1.05f, 0.42f, -0.18f, -0.76f, -1.42f),
+            8
+        )
+        mb.addTaperedSpike(0f, 1.05f, 0f, 0f, 1.78f, -0.28f, 0.22f, 0.015f, 5)
+        for (side in -1..1 step 2) {
+            mb.addTaperedSpike(side * 0.28f, 0.54f, 0f, side * 0.82f, 0.05f, 0.12f, 0.10f, 0.025f, 5)
+            mb.addTaperedSpike(side * 0.82f, 0.05f, 0.12f, side * 0.58f, -1.22f, -0.45f, 0.08f, 0.012f, 5)
+            mb.addTaperedSpike(side * 0.18f, -0.42f, 0f, side * 0.5f, -1.45f, 0.22f, 0.075f, 0.008f, 5)
+        }
+        mb.addBox(0f, 0.56f, -0.39f, 0.20f, 0.12f, 0.06f)
+        return mb.build()
+    }
+
+    fun enemyMortar(): MeshBuffer {
+        val mb = MeshBuilder()
+        // Low artillery engine on four splayed supports, elevated mortar barrel.
+        mb.addBox(0f, -0.08f, 0.08f, 0.88f, 0.62f, 0.96f)
+        mb.addBox(0f, 0.27f, -0.08f, 0.58f, 0.42f, 0.68f)
+        mb.addLathe(
+            floatArrayOf(0.38f, 0.32f, 0.27f, 0.21f),
+            floatArrayOf(0.45f, 0.85f, 1.28f, 1.58f),
+            10, cx = 0f, cy = 0.12f, cz = -0.28f
+        )
+        for (side in -1..1 step 2) {
+            for (front in -1..1 step 2) {
+                mb.addTaperedSpike(side * 0.42f, -0.15f, front * 0.42f, side * 0.72f, -0.68f, front * 0.66f, 0.13f, 0.045f, 4)
+            }
+        }
+        mb.addTaperedSpike(0f, 0.72f, -0.38f, 0f, 1.55f, -0.65f, 0.18f, 0.10f, 8)
+        return mb.build()
+    }
+
+    fun enemyRiftweaver(): MeshBuffer {
+        val mb = MeshBuilder()
+        // A hovering cult-engine framed by a broken three-part orbital rift.
+        mb.addLathe(
+            floatArrayOf(0.04f, 0.32f, 0.62f, 0.38f, 0.04f),
+            floatArrayOf(1.42f, 0.88f, 0.08f, -0.62f, -1.22f),
+            8
+        )
+        mb.addBox(0f, 0.52f, -0.38f, 0.38f, 0.22f, 0.08f)
+        for (i in 0 until 3) {
+            val a = i * (PI.toFloat() * 2f / 3f)
+            val a1 = a + 1.48f
+            mb.addTaperedSpike(cos(a) * 1.05f, 0.85f, sin(a) * 1.05f,
+                cos(a1) * 1.05f, -0.28f, sin(a1) * 1.05f, 0.12f, 0.04f, 5)
+            mb.addTaperedSpike(cos(a) * 0.35f, 0.05f, sin(a) * 0.35f,
+                cos(a) * 1.42f, -0.85f, sin(a) * 1.42f, 0.13f, 0.02f, 5)
+        }
+        return mb.build()
+    }
+
+    fun enemyGatekeeper(): MeshBuffer {
+        val mb = MeshBuilder()
+        // Level guardian: monumental plated torso, split crown, shield arm and chained mace.
+        mb.addBox(0f, 0.22f, 0f, 1.12f, 1.55f, 0.78f)
+        mb.addBox(0f, 0.95f, -0.04f, 1.48f, 0.62f, 0.9f)
+        mb.addLathe(
+            floatArrayOf(0.12f, 0.42f, 0.58f, 0.48f, 0.08f),
+            floatArrayOf(1.74f, 1.42f, 0.98f, 0.45f, 0.1f),
+            8
+        )
+        mb.addBox(0f, 0.28f, -0.49f, 0.62f, 0.58f, 0.15f)
+        for (side in -1..1 step 2) {
+            mb.addBox(side * 0.92f, 0.58f, 0f, 0.48f, 0.52f, 0.76f)
+            mb.addTaperedSpike(side * 0.82f, 0.92f, -0.08f, side * 1.48f, 1.75f, -0.25f, 0.26f, 0.015f, 5)
+            mb.addTaperedSpike(side * 0.42f, 1.55f, 0.02f, side * 0.72f, 2.45f, -0.12f, 0.16f, 0.015f, 5)
+            mb.addBox(side * 0.42f, -0.88f, 0.05f, 0.32f, 0.78f, 0.36f)
+        }
+        mb.addTaperedSpike(0.78f, -0.1f, 0f, 1.42f, -0.72f, -0.06f, 0.12f, 0.045f, 6)
+        mb.addLathe(floatArrayOf(0.08f, 0.44f, 0.08f), floatArrayOf(-0.42f, -0.96f, -1.50f), 6, cx = 1.42f, cy = 0f, cz = -0.06f)
+        mb.addTaperedSpike(0f, 1.72f, 0f, 0f, 2.68f, -0.24f, 0.18f, 0.01f, 5)
+        return mb.build()
+    }
+
+    fun hazardRing(): MeshBuffer {
+        val mb = MeshBuilder()
+        val segments = 36
+        for (i in 0 until segments) {
+            val a0 = i * (PI.toFloat() * 2f / segments)
+            val a1 = (i + 1) * (PI.toFloat() * 2f / segments)
+            mb.addTaperedSpike(cos(a0), 0.045f, sin(a0), cos(a1), 0.045f, sin(a1), 0.035f, 0.035f, 5)
+        }
+        return mb.build()
+    }
+
+    fun hazardSpire(): MeshBuffer {
+        val mb = MeshBuilder()
+        mb.addLathe(
+            floatArrayOf(0.42f, 0.34f, 0.25f, 0.15f, 0.02f),
+            floatArrayOf(0f, 0.52f, 1.12f, 1.88f, 2.45f),
+            6
+        )
         return mb.build()
     }
 
