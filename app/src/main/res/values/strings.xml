@@ -55,4 +55,15 @@
     <string name="cd_pause">Pauza</string>
     <string name="cd_back">Wróć</string>
     <string name="cd_move_stick">Wirtualny drążek ruchu</string>
+    <string name="opt_postprocess_section">EFEKTY POST-PROCESSING</string>
+    <string name="opt_postprocess_desc">Dostosuj zaawansowane shadery kamery, ziarno, aberrację i ACES</string>
+    <string name="opt_film_grain">Ziarno filmowe (Film Grain)</string>
+    <string name="opt_film_grain_intensity">Intensywność ziarna</string>
+    <string name="opt_chromatic_aberration">Aberracja chromatyczna broni</string>
+    <string name="opt_chromatic_intensity">Moc pryzmatu wystrzału</string>
+    <string name="opt_motion_blur">Rozmycie w ruchu (Motion Blur)</string>
+    <string name="opt_motion_blur_intensity">Intensywność rozmycia</string>
+    <string name="opt_aces_exposure">Ekspozycja ACES</string>
+    <string name="opt_aces_contrast">Kontrast kinowy ACES</string>
+    <string name="opt_reset_postprocess">Domyślne post-processing</string>
 </resources>

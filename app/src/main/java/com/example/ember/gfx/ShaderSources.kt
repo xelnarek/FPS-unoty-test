@@ -935,6 +935,8 @@ uniform float uCriticalHealth;
 uniform float uDamageDistort;
 uniform float uSpeedPulse;
 uniform float uPerfectDash;
+uniform float uChromaticEnabled;
+uniform float uChromaticIntensity;
 
 float hash1(float n) {
     return fract(sin(n) * 43758.5453123);
@@ -1013,6 +1015,11 @@ void main() {
     float caImpact = impStr * (0.0045 * dist + 0.0185 * totalRing);
     float caMuzzle = uFireAberration * (0.0038 * crosshairGuard + 0.0115 * muzBlast);
     vec2 caVec = dir * caLens + impDir * caImpact + muzDir * caMuzzle + vec2(tearX * 4.5, 0.0);
+    if (uChromaticEnabled < 0.5) {
+        caVec = vec2(0.0);
+    } else {
+        caVec *= clamp(uChromaticIntensity, 0.0, 3.0);
+    }
     float caMag = length(caVec);
 
     vec3 col;
@@ -1081,6 +1088,13 @@ uniform float uPerfectDash;
 uniform float uParryFlash;
 uniform float uFxaa;
 uniform float uGrayscale;
+uniform float uFilmGrainEnabled;
+uniform float uFilmGrainIntensity;
+uniform float uMotionBlurEnabled;
+uniform float uMotionBlurIntensity;
+uniform vec2 uMotionVector;
+uniform float uAcesExposure;
+uniform float uAcesContrast;
 
 vec3 acesFilm(vec3 x) {
     const float a = 2.51;
@@ -1123,6 +1137,19 @@ void main() {
 
     vec3 col = sampleSceneFxaa(vUv);
 
+    // Dynamic camera and velocity motion blur
+    if (uMotionBlurEnabled > 0.5) {
+        vec2 mVec = clamp(uMotionVector * uMotionBlurIntensity, vec2(-0.035), vec2(0.035));
+        if (length(mVec) > 0.0006) {
+            vec3 mb = col * 0.40;
+            mb += texture(uScene, clamp(vUv - mVec * 0.75, 0.001, 0.999)).rgb * 0.20;
+            mb += texture(uScene, clamp(vUv - mVec * 0.35, 0.001, 0.999)).rgb * 0.20;
+            mb += texture(uScene, clamp(vUv + mVec * 0.35, 0.001, 0.999)).rgb * 0.10;
+            mb += texture(uScene, clamp(vUv + mVec * 0.75, 0.001, 0.999)).rgb * 0.10;
+            col = mb;
+        }
+    }
+
     // Dual-Kawase bloom with spectral weapon-fire/impact halo shift & horizontal anamorphic streak
     float impStr = clamp(uWeaponImpact, 0.0, 1.40);
     float fireStr = clamp(uWeaponFire, 0.0, 1.50);
@@ -1156,10 +1183,14 @@ void main() {
     }
 
     // Moody dark-fantasy exposure before single ACES + sRGB encode
+    col *= clamp(uAcesExposure, 0.4, 2.5);
     if (uHdrEnabled > 0.5) {
         col = acesFilm(col * 0.95);
     } else {
         col = clamp((col * 0.93) / (col * 0.93 + vec3(1.0)), 0.0, 1.0);
+    }
+    if (abs(uAcesContrast - 1.0) > 0.02) {
+        col = clamp(pow(col, vec3(clamp(uAcesContrast, 0.5, 2.0))), 0.0, 1.0);
     }
 
     // Brief peripheral desaturation on heavy damage / critical health to amplify crimson contrast
@@ -1180,7 +1211,10 @@ void main() {
 
     // Single linear -> sRGB gamma + subtle film grain against banding
     col = pow(clamp(col, 0.0, 1.0), vec3(1.0 / 2.2));
-    col = clamp(col + grain(vUv) * (0.011 + uDamageDistort * 0.018 + impStr * 0.008), 0.0, 1.0);
+    if (uFilmGrainEnabled > 0.5) {
+        float gAmount = (0.011 + uDamageDistort * 0.018 + impStr * 0.008) * clamp(uFilmGrainIntensity, 0.0, 2.5);
+        col = clamp(col + grain(vUv + fract(uTime * 13.7)) * gAmount, 0.0, 1.0);
+    }
 
     if (uGrayscale > 0.5) {
         float g = dot(col, vec3(0.2126, 0.7152, 0.0722));

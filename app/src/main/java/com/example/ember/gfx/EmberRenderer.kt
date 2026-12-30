@@ -88,6 +88,8 @@ class EmberRenderer(
     private var shadowTex = 0
     private var activeShadowSize = 0
     private var hasFloatBuffer = false
+    private var prevCamYaw = 0f
+    private var prevCamPitch = 0f
 
     private var screenW = 1280
     private var screenH = 720
@@ -427,6 +429,8 @@ class EmberRenderer(
             GLES30.glUniform1f(caProg.loc("uDamageDistort"), sim.heavyDamageDistort * shakeScale)
             GLES30.glUniform1f(caProg.loc("uSpeedPulse"), sim.speedPulse * shakeScale)
             GLES30.glUniform1f(caProg.loc("uPerfectDash"), sim.perfectDashFlash)
+            GLES30.glUniform1f(caProg.loc("uChromaticEnabled"), if (sim.settings.chromaticAberrationEnabled) 1f else 0f)
+            GLES30.glUniform1f(caProg.loc("uChromaticIntensity"), sim.settings.chromaticIntensity)
             meshes?.fullscreenQuad?.draw()
             finalSceneTex = caTex
         }
@@ -474,6 +478,24 @@ class EmberRenderer(
         GLES30.glUniform1f(comp.loc("uParryFlash"), sim.parryFlash)
         GLES30.glUniform1f(comp.loc("uFxaa"), if (currentPreset.fxaa) 1f else 0f)
         GLES30.glUniform1f(comp.loc("uGrayscale"), if (sim.settings.grayscaleDebug) 1f else 0f)
+
+        // Post-processing user parameters: Film Grain, Motion Blur, and ACES tonemapping
+        var dYaw = sim.camYaw - prevCamYaw
+        while (dYaw > Math.PI.toFloat()) dYaw -= (Math.PI * 2.0).toFloat()
+        while (dYaw < -Math.PI.toFloat()) dYaw += (Math.PI * 2.0).toFloat()
+        val dPitch = sim.camPitch - prevCamPitch
+        prevCamYaw = sim.camYaw
+        prevCamPitch = sim.camPitch
+        val motionVecX = (-dYaw * 0.40f + (sim.vx * 0.002f)).coerceIn(-0.05f, 0.05f)
+        val motionVecY = (dPitch * 0.40f + (sim.vy * 0.002f)).coerceIn(-0.05f, 0.05f)
+
+        GLES30.glUniform1f(comp.loc("uFilmGrainEnabled"), if (sim.settings.filmGrainEnabled) 1f else 0f)
+        GLES30.glUniform1f(comp.loc("uFilmGrainIntensity"), sim.settings.filmGrainIntensity)
+        GLES30.glUniform1f(comp.loc("uMotionBlurEnabled"), if (sim.settings.motionBlurEnabled) 1f else 0f)
+        GLES30.glUniform1f(comp.loc("uMotionBlurIntensity"), sim.settings.motionBlurIntensity)
+        GLES30.glUniform2f(comp.loc("uMotionVector"), motionVecX, motionVecY)
+        GLES30.glUniform1f(comp.loc("uAcesExposure"), sim.settings.acesExposure)
+        GLES30.glUniform1f(comp.loc("uAcesContrast"), sim.settings.acesContrast)
         meshes?.fullscreenQuad?.draw()
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
 
@@ -1143,7 +1165,7 @@ class EmberRenderer(
         for (i in 0 until GameSimulation.MAX_HAZARDS) {
             if (!sim.hActive[i]) continue
             val telegraph = sim.hTimer[i] > 0f
-            val pulse = 0.72f + 0.28f * sin(sim.menuOrbitTime * 8f + sim.hAngle[i])
+            val pulse = (0.72f + 0.28f * sin(sim.menuOrbitTime * 8f + sim.hAngle[i]))
             Matrix.setIdentityM(modelM, 0)
             Matrix.translateM(modelM, 0, sim.hX[i], 0.10f, sim.hZ[i])
             Matrix.rotateM(modelM, 0, Math.toDegrees(sim.hAngle[i].toDouble()).toFloat(), 0f, 1f, 0f)

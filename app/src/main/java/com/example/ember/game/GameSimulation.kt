@@ -64,6 +64,7 @@ class GameSimulation(
         const val MAX_RIPPLES = 4
         const val MAX_DECALS = 16
         const val MAX_DMG_NUMS = 24
+        const val MAX_HAZARDS = 8
         const val FIXED_DT = 1f / 60f
         const val FLY_IN_DURATION = 1.15f
         const val INTRO_CUTSCENE_DURATION = 9.0f
@@ -356,6 +357,18 @@ class GameSimulation(
     val relZ = FloatArray(MAX_RELICS)
     val relKind = IntArray(MAX_RELICS)
     val relLife = FloatArray(MAX_RELICS)
+
+    // Arena hazard pylons & telegraphs
+    val hActive = BooleanArray(MAX_HAZARDS)
+    val hTimer = FloatArray(MAX_HAZARDS)
+    val hAngle = FloatArray(MAX_HAZARDS)
+    val hX = FloatArray(MAX_HAZARDS)
+    val hZ = FloatArray(MAX_HAZARDS)
+    val hRadius = FloatArray(MAX_HAZARDS)
+    val hType = IntArray(MAX_HAZARDS)
+
+    var worldEventLabel: String = ""
+    var worldEventProgress: Float = 0f
 
     // Floating 3D damage numbers pool
     val dnActive = BooleanArray(MAX_DMG_NUMS)
@@ -1957,6 +1970,11 @@ class GameSimulation(
             EnemyKind.MATRIARCH -> 1.05f
             EnemyKind.INQUISITOR -> 1.85f
             EnemyKind.ARCHON -> 5.4f
+            EnemyKind.SAPPER -> 1.05f
+            EnemyKind.MORTAR -> 1.05f
+            EnemyKind.RIFTWEAVER -> 2.1f + randFloat() * 0.5f
+            EnemyKind.HARPOONER -> 1.15f
+            EnemyKind.GATEKEEPER -> 4.4f
         }
         eZ[slot] = sz
         eVx[slot] = 0f
@@ -2081,6 +2099,11 @@ class GameSimulation(
                 EnemyKind.MATRIARCH -> if (dist < 8.5f) -0.15f else 0.85f
                 EnemyKind.INQUISITOR -> if (dist < 10f) -0.25f else 0.92f
                 EnemyKind.ARCHON -> if (dist < 9f) -0.2f else 0.75f
+                EnemyKind.SAPPER -> 1.35f
+                EnemyKind.MORTAR -> if (dist < 12f) -0.2f else 0.45f
+                EnemyKind.RIFTWEAVER -> 1.15f
+                EnemyKind.HARPOONER -> 1.10f
+                EnemyKind.GATEKEEPER -> if (dist < 10f) -0.2f else 0.70f
             }
             val targetVx = dirX * desiredSpeed * moveWeight + sepX
             val targetVz = dirZ * desiredSpeed * moveWeight + sepZ
@@ -2258,6 +2281,39 @@ class GameSimulation(
                         fireEnemyProjectile(eX[i], eY[i] - 0.6f, eZ[i], 16.5f, 0f, 0.50f, 2.4f, 1.2f, 0.2f)
                         if (phase2 && activeEnemyCount < 16) {
                             spawnRandomEnemy(forceElite = false)
+                        }
+                    }
+                    EnemyKind.SAPPER -> {
+                        eAttackTimer[i] = 1.8f
+                        if (dist < 3.8f) {
+                            spawnBurst(eX[i], eY[i], eZ[i], 20, 2.2f, 0.45f, 0.2f, 8f)
+                            hurtPlayer(eX[i], eZ[i], heavy = true)
+                            eHp[i] = 0f
+                        }
+                    }
+                    EnemyKind.MORTAR -> {
+                        eAttackTimer[i] = 3.6f
+                        fireEnemyProjectile(eX[i], eY[i] + 0.8f, eZ[i], 12.0f, 0.12f, 0.55f, 2.8f, 1.1f, 0.22f)
+                    }
+                    EnemyKind.RIFTWEAVER -> {
+                        eAttackTimer[i] = 2.8f
+                        fireEnemyProjectile(eX[i], eY[i], eZ[i], 13.8f, 0f, 0.42f, 1.2f, 0.3f, 2.5f)
+                    }
+                    EnemyKind.HARPOONER -> {
+                        eAttackTimer[i] = 2.4f
+                        fireEnemyProjectile(eX[i], eY[i], eZ[i], 17.5f, 0f, 0.40f, 0.6f, 1.8f, 2.2f)
+                    }
+                    EnemyKind.GATEKEEPER -> {
+                        val phase2 = eBossPhase[i] == 2
+                        eAttackTimer[i] = if (phase2) 2.4f else 3.2f
+                        for (k in 0 until (if (phase2) 10 else 6)) {
+                            val a = (k.toFloat() / 8f) * PI.toFloat() * 2f + ePulsePhase[i]
+                            spawnProjectile(
+                                friendly = false, x = eX[i], y = eY[i] - 0.5f, z = eZ[i],
+                                vx = cos(a) * 11f, vy = -0.4f, vz = sin(a) * 11f,
+                                dmg = 1f, pierce = 0, radius = 0.45f, life = 4.2f,
+                                cr = 0.4f, cg = 1.9f, cb = 2.5f
+                            )
                         }
                     }
                 }
@@ -3249,6 +3305,9 @@ class GameSimulation(
         dnActive.fill(false)
         ripStrength.fill(0f)
         decAlpha.fill(0f)
+        hActive.fill(false)
+        worldEventLabel = ""
+        worldEventProgress = 0f
         activeEnemyCount = 0
         activeBossSlot = -1
         activeMiniBossSlot = -1
@@ -3516,6 +3575,9 @@ class GameSimulation(
             classPassiveTitle = pc.passiveTitle,
             classPassiveDesc = pc.passiveDesc,
             altFireDesc = activeWep.altFireDesc,
+            altFireDescription = activeWep.altFireDesc,
+            worldEventLabel = worldEventLabel,
+            worldEventProgress = worldEventProgress,
             activeWeaponColorHex = activeWep.colorHex,
             dmgMultEffective = effDmgMult * overdriveMult,
             shotsPerSecEffective = shotsPerSec,

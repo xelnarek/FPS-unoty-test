@@ -358,6 +358,208 @@ fun OptionsOverlay(
                         IconToggleRow(Icons.Outlined.Contrast, stringResource(R.string.opt_grayscale), settings.grayscaleDebug, "toggle_grayscale") {
                             onUpdateSettings(settings.copy(grayscaleDebug = it))
                         }
+
+                        GothicDivider(color = BellAmethyst)
+                        SectionLabel(stringResource(R.string.opt_postprocess_section))
+                        Text(
+                            text = stringResource(R.string.opt_postprocess_desc),
+                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.sp),
+                            color = AshText
+                        )
+
+                        // 1. Film Grain
+                        IconToggleRow(
+                            Icons.Outlined.DisplaySettings,
+                            stringResource(R.string.opt_film_grain),
+                            settings.filmGrainEnabled,
+                            "toggle_film_grain"
+                        ) {
+                            onUpdateSettings(settings.copy(filmGrainEnabled = it))
+                        }
+                        if (settings.filmGrainEnabled) {
+                            GothicPanel(topAccent = EmberGold, bottomAccent = EmberCopper, contentPadding = 12.dp) {
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            stringResource(R.string.opt_film_grain_intensity),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = EmberGold
+                                        )
+                                        Text(
+                                            "${(settings.filmGrainIntensity * 100).toInt()}%",
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = EmberGold
+                                        )
+                                    }
+                                    Slider(
+                                        value = settings.filmGrainIntensity,
+                                        onValueChange = { onUpdateSettings(settings.copy(filmGrainIntensity = it)) },
+                                        valueRange = 0.0f..1.5f,
+                                        modifier = Modifier.testTag("slider_film_grain"),
+                                        colors = SliderDefaults.colors(thumbColor = EmberGold, activeTrackColor = EmberCopper)
+                                    )
+                                }
+                            }
+                        }
+
+                        // 2. Chromatic Aberration
+                        IconToggleRow(
+                            Icons.Outlined.CenterFocusStrong,
+                            stringResource(R.string.opt_chromatic_aberration),
+                            settings.chromaticAberrationEnabled,
+                            "toggle_chromatic"
+                        ) {
+                            onUpdateSettings(settings.copy(chromaticAberrationEnabled = it))
+                        }
+                        if (settings.chromaticAberrationEnabled) {
+                            GothicPanel(topAccent = BellAmethystBright, bottomAccent = ShieldCyan, contentPadding = 12.dp) {
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            stringResource(R.string.opt_chromatic_intensity),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = BellAmethystBright
+                                        )
+                                        Text(
+                                            "${"%.2f".format(settings.chromaticIntensity)}×",
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = BellAmethystBright
+                                        )
+                                    }
+                                    Slider(
+                                        value = settings.chromaticIntensity,
+                                        onValueChange = { onUpdateSettings(settings.copy(chromaticIntensity = it)) },
+                                        valueRange = 0.2f..2.5f,
+                                        modifier = Modifier.testTag("slider_chromatic"),
+                                        colors = SliderDefaults.colors(thumbColor = BellAmethystBright, activeTrackColor = BellAmethyst)
+                                    )
+                                }
+                            }
+                        }
+
+                        // 3. Motion Blur
+                        IconToggleRow(
+                            Icons.Outlined.DisplaySettings,
+                            stringResource(R.string.opt_motion_blur),
+                            settings.motionBlurEnabled,
+                            "toggle_motion_blur"
+                        ) {
+                            onUpdateSettings(settings.copy(motionBlurEnabled = it))
+                        }
+                        if (settings.motionBlurEnabled) {
+                            GothicPanel(topAccent = ShieldCyan, bottomAccent = BellAmethyst, contentPadding = 12.dp) {
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            stringResource(R.string.opt_motion_blur_intensity),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = ShieldCyan
+                                        )
+                                        Text(
+                                            "${(settings.motionBlurIntensity * 100).toInt()}%",
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = ShieldCyan
+                                        )
+                                    }
+                                    Slider(
+                                        value = settings.motionBlurIntensity,
+                                        onValueChange = { onUpdateSettings(settings.copy(motionBlurIntensity = it)) },
+                                        valueRange = 0.1f..1.2f,
+                                        modifier = Modifier.testTag("slider_motion_blur"),
+                                        colors = SliderDefaults.colors(thumbColor = ShieldCyan, activeTrackColor = ShieldCyan.copy(alpha = 0.6f))
+                                    )
+                                }
+                            }
+                        }
+
+                        // 4. ACES Tonemapping Parameters
+                        GothicPanel(topAccent = EmberGold, bottomAccent = BellAmethystBright, contentPadding = 12.dp) {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            stringResource(R.string.opt_aces_exposure),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = EmberGold
+                                        )
+                                        Text(
+                                            "${"%.2f".format(settings.acesExposure)}×",
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = EmberGold
+                                        )
+                                    }
+                                    Slider(
+                                        value = settings.acesExposure,
+                                        onValueChange = { onUpdateSettings(settings.copy(acesExposure = it)) },
+                                        valueRange = 0.5f..1.8f,
+                                        modifier = Modifier.testTag("slider_aces_exposure"),
+                                        colors = SliderDefaults.colors(thumbColor = EmberGold, activeTrackColor = EmberCopper)
+                                    )
+                                }
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            stringResource(R.string.opt_aces_contrast),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = EmberGold
+                                        )
+                                        Text(
+                                            "${"%.2f".format(settings.acesContrast)}×",
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = EmberGold
+                                        )
+                                    }
+                                    Slider(
+                                        value = settings.acesContrast,
+                                        onValueChange = { onUpdateSettings(settings.copy(acesContrast = it)) },
+                                        valueRange = 0.6f..1.5f,
+                                        modifier = Modifier.testTag("slider_aces_contrast"),
+                                        colors = SliderDefaults.colors(thumbColor = EmberGold, activeTrackColor = EmberCopper)
+                                    )
+                                }
+                            }
+                        }
+
+                        GothicSecondaryButton(
+                            text = stringResource(R.string.opt_reset_postprocess),
+                            accent = EmberCopper,
+                            tag = "btn_reset_postprocess",
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = {
+                                onUpdateSettings(
+                                    settings.copy(
+                                        filmGrainEnabled = true,
+                                        filmGrainIntensity = 0.50f,
+                                        chromaticAberrationEnabled = true,
+                                        chromaticIntensity = 1.0f,
+                                        motionBlurEnabled = false,
+                                        motionBlurIntensity = 0.50f,
+                                        acesExposure = 1.0f,
+                                        acesContrast = 1.0f
+                                    )
+                                )
+                            }
+                        )
                     }
 
                     1 -> {

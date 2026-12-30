@@ -328,6 +328,51 @@ enum class EnemyKind(
         "BYT NAJWYŻSZY · WŁADCA PĘKNIĘTEGO NIEBA",
         "„Nie jest bogiem. Jest blizną na niebie, która nauczyła się patrzeć w dół.”",
         "Suweren Zaćmienia uwięziony dokładnie nad Wielkim Dzwonem Katedry. Dwa koncentryczne pierścienie mosiądzu i płonąca źrenica kierują grawitacją całej areny. Gdy jego pancerz pęka w II fazie, sam horyzont zaczyna krwawić."
+    ),
+    SAPPER(
+        13, "Saper Otchłani", "Żywy Ładunek Pustki",
+        68f, 0.95f, 6.8f, false, false,
+        "Szybki biegacz z pulsującym rdzeniem niestabilnego żaru. Doskakuje i detonuje w pobliżu.",
+        "Zestrzel go z dystansu lub wykonaj zryw tuż przed wybuchem, by zniwelować falę uderzeniową.",
+        "KLASYFIKACJA X · ZARZEWIE MINY",
+        "„Nie szukają przetrwania. Szukają jedynie momentu, by pęknąć razem z tobą.”",
+        "Zmutowane konstrukty akolitów niosące w piersiach stopioną rudę Zaćmienia, która reaguje eksplozją na bliskość żaru wędrowca."
+    ),
+    MORTAR(
+        14, "Moździerz Bazaltu", "Artyleria Przymierza",
+        210f, 1.35f, 1.8f, false, false,
+        "Ciężka stacjonarna wieża miotająca moździerzowe kule ognia po stromym łuku paraboli.",
+        "Obserwuj czerwone cienie uderzeń na posadzce i nie stój w miejscu.",
+        "KLASYFIKACJA XI · KANONADA PROGU",
+        "„Kiedy niebo grzmi podwójnie, drugi strzał już spada na arenę.”",
+        "Starożytne machiny oblężnicze zakotwiczone w płytach bazaltu, zasilane krystalicznym popiołem."
+    ),
+    RIFTWEAVER(
+        15, "Tkacz Szczelin", "Manipulator Przestrzeni",
+        135f, 1.15f, 3.6f, false, false,
+        "Lewitujący pająk szczelinowy otwierający tunele czasoprzestrzenne i posyłający zakrzywione igły.",
+        "Przerwij tkanie szczelin salwą z broni lub użyj fali Dzwonu, aby zamknąć jego portale.",
+        "KLASYFIKACJA XII · PRZĘDZA CZARNEJ GWIAZDY",
+        "„Przestrzeń wokół niego marszczy się jak tafla wody przed uderzeniem pioruna.”",
+        "Byt żerujący na pęknięciach kontinuum wywołanych biciem Wielkiego Dzwonu."
+    ),
+    HARPOONER(
+        16, "Harpunnik Cienia", "Łowca Krwawego Haka",
+        110f, 1.05f, 5.2f, false, false,
+        "Zwinny łowca miotający ściągające harpuny z cienia, ograniczając swobodę zrywu.",
+        "Wykonaj Idealny Zryw w bok przy rozbłysku lin, aby uniknąć przyciągnięcia w tłum.",
+        "KLASYFIKACJA XIII · KOTWICA PUSTKI",
+        "„Żelazny łańcuch nie dzwoni, dopóki hak nie wbije się w pancerz.”",
+        "Strażnik katedralnych fos uzbrojony w cierniste kotwice odlane z popiołu poległych pielgrzymów."
+    ),
+    GATEKEEPER(
+        17, "Odźwierny Progu", "Boss Bramy Zaćmienia",
+        1250f, 2.45f, 2.4f, false, true,
+        "Kolosalny strażnik wrót Zaćmienia. Włada błękitną plazmą pustki i przywołuje pancerne obeliski.",
+        "Niszcz pylonowe klatki, wykonuj zrywy przez promienie i paruj Dzwonem jego fale uderzeniowe.",
+        "BYT NAJWYŻSZY · KLUCZNIK CZARNEJ GWIAZDY",
+        "„Za jego plecami nie ma już powrotu do światła — jest tylko brama, która nigdy się nie zamyka.”",
+        "Pierwotny tytan powołany do strzeżenia wrót między wymiarami. W II fazie otwiera bezpośredni wyłom w próżni."
     );
 
     val categoryLabel: String
@@ -383,6 +428,11 @@ enum class EnemyKind(
             MATRIARCH -> "${prefix}+${eff * 6}% obrażeń od strefy Dzwonu i Zrywu"
             INQUISITOR -> "${prefix}+${eff * 8}% obrażeń odbitych parowaniem"
             ARCHON -> "${prefix}+${eff * 7}% obr. w bossów, +${eff * 12} Odłamków za Archona"
+            SAPPER -> "${prefix}+${eff * 5}% odporności na wybuchy i rozszczepienia"
+            MORTAR -> "${prefix}+${eff * 6}% szybkości pocisków i zasięgu"
+            RIFTWEAVER -> "${prefix}+${eff * 6}% szansy na krytyk w fazie zrywu"
+            HARPOONER -> "${prefix}+${eff * 5}% obr. od broni na dystans"
+            GATEKEEPER -> "${prefix}+${eff * 8}% obr. w bossów, +${eff * 15} Odłamków za Gatekeepera"
         }
     }
 }
@@ -799,7 +849,15 @@ data class GameSettings(
     val droneVolume: Float = 0.55f,
     val selectedClass: PlayerClass = PlayerClass.WANDERER,
     val selectedWeaponId: Int = -1,
-    val difficulty: DifficultyTier = DifficultyTier.WANDERER
+    val difficulty: DifficultyTier = DifficultyTier.WANDERER,
+    val filmGrainEnabled: Boolean = true,
+    val filmGrainIntensity: Float = 0.50f,
+    val chromaticAberrationEnabled: Boolean = true,
+    val chromaticIntensity: Float = 1.0f,
+    val motionBlurEnabled: Boolean = false,
+    val motionBlurIntensity: Float = 0.50f,
+    val acesExposure: Float = 1.0f,
+    val acesContrast: Float = 1.0f
 ) {
     fun effectiveWeapon(): WeaponDef =
         if (selectedWeaponId in 0 until WeaponDef.entries.size) {
@@ -959,6 +1017,9 @@ data class HudSnapshot(
     val classPassiveTitle: String = "",
     val classPassiveDesc: String = "",
     val altFireDesc: String = "",
+    val altFireDescription: String = "",
+    val worldEventLabel: String = "",
+    val worldEventProgress: Float = 0f,
     val activeWeaponColorHex: Long = 0xFFE89B3C,
     val dmgMultEffective: Float = 1f,
     val shotsPerSecEffective: Float = 1f,

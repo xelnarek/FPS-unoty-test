@@ -241,6 +241,14 @@ class ProfileStore(private val context: Context) {
                 put("selectedClass", s.selectedClass.name)
                 put("selectedWeaponId", s.selectedWeaponId)
                 put("difficulty", s.difficulty.name)
+                put("filmGrainEnabled", s.filmGrainEnabled)
+                put("filmGrainIntensity", s.filmGrainIntensity.toDouble())
+                put("chromaticAberrationEnabled", s.chromaticAberrationEnabled)
+                put("chromaticIntensity", s.chromaticIntensity.toDouble())
+                put("motionBlurEnabled", s.motionBlurEnabled)
+                put("motionBlurIntensity", s.motionBlurIntensity.toDouble())
+                put("acesExposure", s.acesExposure.toDouble())
+                put("acesContrast", s.acesContrast.toDouble())
             })
         }.toString()
     }
@@ -306,7 +314,15 @@ class ProfileStore(private val context: Context) {
                 droneVolume = sObj.optDouble("droneVolume", 0.55).toFloat().coerceIn(0f, 1f),
                 selectedClass = enumOr(sObj.optString("selectedClass"), PlayerClass.WANDERER),
                 selectedWeaponId = sObj.optInt("selectedWeaponId", -1).coerceIn(-1, 6),
-                difficulty = enumOr(sObj.optString("difficulty"), DifficultyTier.WANDERER)
+                difficulty = enumOr(sObj.optString("difficulty"), DifficultyTier.WANDERER),
+                filmGrainEnabled = sObj.optBoolean("filmGrainEnabled", true),
+                filmGrainIntensity = sObj.optDouble("filmGrainIntensity", 0.50).toFloat().coerceIn(0f, 2.0f),
+                chromaticAberrationEnabled = sObj.optBoolean("chromaticAberrationEnabled", true),
+                chromaticIntensity = sObj.optDouble("chromaticIntensity", 1.0).toFloat().coerceIn(0f, 2.5f),
+                motionBlurEnabled = sObj.optBoolean("motionBlurEnabled", false),
+                motionBlurIntensity = sObj.optDouble("motionBlurIntensity", 0.50).toFloat().coerceIn(0f, 1.5f),
+                acesExposure = sObj.optDouble("acesExposure", 1.0).toFloat().coerceIn(0.4f, 2.5f),
+                acesContrast = sObj.optDouble("acesContrast", 1.0).toFloat().coerceIn(0.5f, 2.0f)
             )
         } else {
             GameSettings()

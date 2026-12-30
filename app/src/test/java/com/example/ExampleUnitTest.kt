@@ -21,10 +21,10 @@ class ExampleUnitTest {
         assertEquals(7, PlayerClass.entries.size)
         assertTrue(WeaponDef.entries.all { it.altFireName.isNotBlank() && it.altFireCooldown > 1f })
 
-        assertEquals(13, EnemyKind.entries.size)
+        assertEquals(18, EnemyKind.entries.size)
         assertEquals(3, EnemyKind.entries.count { it.isMiniBoss })
-        assertEquals(1, EnemyKind.entries.count { it.isBoss })
-        assertEquals(9, EnemyKind.entries.count { !it.isMiniBoss && !it.isBoss })
+        assertEquals(2, EnemyKind.entries.count { it.isBoss })
+        assertEquals(13, EnemyKind.entries.count { !it.isMiniBoss && !it.isBoss })
         assertEquals(12, Artifact.entries.size)
         assertTrue(ArenaMutator.entries.size >= 5)
 
@@ -166,7 +166,7 @@ class ExampleUnitTest {
 
     @Test
     fun codexEntitiesArtifactsAndLoreAreComplete() {
-        assertEquals(13, EnemyKind.entries.size)
+        assertEquals(18, EnemyKind.entries.size)
         EnemyKind.entries.forEach { entity ->
             assertTrue("Missing loreClassification for ${entity.name}", entity.loreClassification.isNotBlank())
             assertTrue("Missing omenQuote for ${entity.name}", entity.omenQuote.isNotBlank())
@@ -258,5 +258,33 @@ class ExampleUnitTest {
         sim.input.altFirePressed = true
         sim.step(1f / 60f)
         assertTrue("Expected Pogłos Relikwii to refund at least 18% Alt-Fire charge", sim.altFireCharge >= 0.17f)
+    }
+
+    @Test
+    fun postProcessingSettingsHaveValidDefaultsAndConfigurability() {
+        val settings = GameSettings()
+        assertTrue(settings.filmGrainEnabled)
+        assertEquals(0.50f, settings.filmGrainIntensity, 0.001f)
+        assertTrue(settings.chromaticAberrationEnabled)
+        assertEquals(1.0f, settings.chromaticIntensity, 0.001f)
+        assertFalse(settings.motionBlurEnabled)
+        assertEquals(0.50f, settings.motionBlurIntensity, 0.001f)
+        assertEquals(1.0f, settings.acesExposure, 0.001f)
+        assertEquals(1.0f, settings.acesContrast, 0.001f)
+
+        val customized = settings.copy(
+            filmGrainEnabled = false,
+            filmGrainIntensity = 0.85f,
+            chromaticAberrationEnabled = false,
+            chromaticIntensity = 1.45f,
+            motionBlurEnabled = true,
+            motionBlurIntensity = 0.75f,
+            acesExposure = 1.25f,
+            acesContrast = 1.15f
+        )
+        assertFalse(customized.filmGrainEnabled)
+        assertEquals(0.85f, customized.filmGrainIntensity, 0.001f)
+        assertTrue(customized.motionBlurEnabled)
+        assertEquals(1.25f, customized.acesExposure, 0.001f)
     }
 }
