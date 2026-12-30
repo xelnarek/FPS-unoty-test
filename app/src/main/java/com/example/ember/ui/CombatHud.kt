@@ -696,7 +696,7 @@ fun CombatHud(
                             )
                         }
 
-                        if (snap.difficultyLabel.isNotEmpty() || snap.runWeaponLevel > 1 || snap.runMutatorBadge.isNotEmpty() || snap.activeSynergies.isNotEmpty() || snap.activePacts.isNotEmpty() || snap.activeArtifacts.isNotEmpty()) {
+                        if (snap.difficultyLabel.isNotEmpty() || snap.runWeaponLevel > 1 || snap.runMutatorBadge.isNotEmpty() || snap.activeSynergies.isNotEmpty() || snap.activePacts.isNotEmpty() || snap.activeArtifacts.isNotEmpty() || snap.worldEventLabel.isNotEmpty()) {
                             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 if (snap.difficultyLabel.isNotEmpty()) {
                                     BadgeChip(snap.difficultyLabel.uppercase(), EmberCopper)
@@ -720,6 +720,33 @@ fun CombatHud(
                                 }
                                 snap.activePacts.take(1).forEach {
                                     BadgeChip(it, ThreatCrimson)
+                                }
+                                if (snap.worldEventLabel.isNotEmpty()) {
+                                    BadgeChip(snap.worldEventLabel, ThreatCrimson)
+                                }
+                            }
+                        }
+
+                        // Compact active event timer; the red telegraphs are reflected by this live progress strip.
+                        if (snap.worldEventLabel.isNotEmpty()) {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = "WYDARZENIE · ${snap.worldEventLabel}",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, fontWeight = FontWeight.Bold),
+                                    color = ThreatCrimson
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .width(112.dp)
+                                        .height(2.5.dp)
+                                        .background(Color.White.copy(alpha = 0.14f), RoundedCornerShape(2.dp))
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxHeight()
+                                            .fillMaxWidth(snap.worldEventProgress.coerceIn(0f, 1f))
+                                            .background(ThreatCrimson, RoundedCornerShape(2.dp))
+                                    )
                                 }
                             }
                         }
@@ -1169,6 +1196,16 @@ fun CombatHud(
                             btnW = topBtnW,
                             btnH = btnH,
                             onClick = { input.ultPressed = true }
+                        )
+                    }
+                    if (snap.altFireDescription.isNotBlank()) {
+                        Text(
+                            text = "ALT · ${snap.altFireDescription}",
+                            modifier = Modifier.widthIn(max = 220.dp),
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp),
+                            color = ShieldCyan.copy(alpha = 0.82f),
+                            textAlign = TextAlign.End,
+                            maxLines = 2
                         )
                     }
                     Row(
