@@ -203,7 +203,6 @@ class GameSimulation(
     private var chainSpark = false
     private var eclipseXpBoost = false
     private var bellShieldBurst = false
-    private var hunterInstinct = false
     private var frostCore = false
     private var phaseStep = false
     val activeEvolutions = mutableListOf<String>()
@@ -470,7 +469,6 @@ class GameSimulation(
         chainSpark = false
         eclipseXpBoost = false
         bellShieldBurst = false
-        hunterInstinct = false
         frostCore = false
         phaseStep = false
         altFireDamageMult = 1f
@@ -532,7 +530,7 @@ class GameSimulation(
             "evo_spark" -> { chainSpark = true; fireRateMult *= 1.08f; activeEvolutions.add("Grzmot Serii") }
             "evo_eclipse" -> { eclipseXpBoost = true; gemMagnetBonus += 6f; activeEvolutions.add("Sfera Zaćmienia") }
             "evo_bastion" -> { bellShieldBurst = true; maxShield += 1f; shield = min(maxShield, shield + 1f); activeEvolutions.add("Korona Bazaltu") }
-            "evo_hunter" -> { hunterInstinct = true; eliteDamageMult *= 1.32f; activeEvolutions.add("Instynkt Łowcy") }
+            "evo_hunter" -> { eliteDamageMult *= 1.32f; activeEvolutions.add("Instynkt Łowcy") }
             "evo_arsenal" -> { altFireDamageMult *= 1.38f; altFireCooldownBase *= 0.88f; activeEvolutions.add("Arsenał Reliktów") }
             "evo_tempest" -> { fireRateMult *= 1.13f; moveMult *= 1.08f; activeEvolutions.add("Burza Żaru") }
             "evo_frost" -> { frostCore = true; slowOnHit = true; slowDurationMult *= 1.85f; activeEvolutions.add("Rdzeń Mrozu") }
