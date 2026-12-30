@@ -36,6 +36,7 @@ class GameInput {
     @Volatile var dashPressed = false
     @Volatile var ultPressed = false
     @Volatile var bellPressed = false
+    @Volatile var altFirePressed = false
     @Volatile var codexDragYaw = 0f
     @Volatile var codexDragPitch = 0f
     @Volatile var menuParallaxX = 0f
@@ -49,13 +50,14 @@ class GameSimulation(
     companion object {
         const val ARENA_RADIUS = 24f // 24-unit ritual platform threshold
         const val PLAYER_EYE_HEIGHT = 1.72f
-        const val MAX_ENEMIES = 52
-        const val MAX_PROJ = 180
+        const val MAX_ENEMIES = 64
+        const val MAX_PROJ = 240
         const val MAX_GEMS = 130
         const val MAX_PARTICLES = 960
         const val MAX_RIPPLES = 4
         const val MAX_DECALS = 16
-        const val MAX_DMG_NUMS = 20
+        const val MAX_DMG_NUMS = 28
+        const val MAX_HAZARDS = 10
         const val FIXED_DT = 1f / 60f
         const val FLY_IN_DURATION = 1.15f
         const val INTRO_CUTSCENE_DURATION = 9.0f
@@ -102,6 +104,8 @@ class GameSimulation(
     var ultActiveTimer = 0f
     var bellCharge = 1f
     var fireTimer = 0f
+    var altFireCooldown = 0f
+    private var altFireCooldownBase = 8.5f
     var hitstopTimer = 0f
     var slowMoTimer = 0f
     var closeKillsCounter = 0
@@ -170,6 +174,16 @@ class GameSimulation(
     var atmosphereArc = 0f // 0 = cold basalt, 0.5 = copper ember, 1 = blood eclipse
     var activeBossSlot = -1
     var lastBossWave = 0
+    private var eventCooldown = 28f
+    private var eventRemaining = 0f
+    private var eventSpawnTimer = 0f
+    private var eventType = -1
+    private var eventLabel = ""
+    var worldEventProgress = 0f
+    private var altFireDamageMult = 1f
+    private var eliteDamageMult = 1f
+    private var critChance = 0.05f
+    private var slowDurationMult = 1f
 
     // Active modifiers from Evolutions, Pacts, Synergies & Meta Altar
     private var dmgMult = 1f
@@ -187,6 +201,9 @@ class GameSimulation(
     private var chainSpark = false
     private var eclipseXpBoost = false
     private var bellShieldBurst = false
+    private var hunterInstinct = false
+    private var frostCore = false
+    private var phaseStep = false
     val activeEvolutions = mutableListOf<String>()
     val activePacts = mutableListOf<String>()
     val activeSynergies = mutableListOf<String>()
@@ -249,6 +266,17 @@ class GameSimulation(
     val pColorG = FloatArray(MAX_PROJ)
     val pColorB = FloatArray(MAX_PROJ)
     val pLastHit = IntArray(MAX_PROJ)
+
+    // Telegraphing arena hazards / temporary environmental obstacles
+    val hActive = BooleanArray(MAX_HAZARDS)
+    val hX = FloatArray(MAX_HAZARDS)
+    val hZ = FloatArray(MAX_HAZARDS)
+    val hRadius = FloatArray(MAX_HAZARDS)
+    val hTimer = FloatArray(MAX_HAZARDS)
+    val hLife = FloatArray(MAX_HAZARDS)
+    val hType = IntArray(MAX_HAZARDS) // 0 impact zone, 1 void mine, 2 spike pillar
+    val hAngle = FloatArray(MAX_HAZARDS)
+    private var hazardCursor = 0
 
     // XP Gems pool (gValue == 99 denotes Crimson Blood Vitality Orb!)
     val gActive = BooleanArray(MAX_GEMS)
@@ -370,6 +398,8 @@ class GameSimulation(
         ultActiveTimer = 0f
         bellCharge = 1f
         fireTimer = 0f
+        altFireCooldown = 0f
+        altFireCooldownBase = 8.5f
         hitstopTimer = 0f
         slowMoTimer = 0f
         closeKillsCounter = 0
@@ -409,6 +439,12 @@ class GameSimulation(
         lastAdrenalineMilestone = 0
         activeBossSlot = -1
         lastBossWave = 0
+        eventCooldown = 28f
+        eventRemaining = 0f
+        eventSpawnTimer = 0f
+        eventType = -1
+        eventLabel = ""
+        worldEventProgress = 0f
         eliteSeed = (System.nanoTime() xor 0x5A5A3C3CL) and 0x7FFFFFFFL
         eliteRngState = (eliteSeed.toULong() shl 17) xor 0x9E3779B97F4A7C15UL
         spawnTimer = 0.45f
@@ -432,6 +468,13 @@ class GameSimulation(
         chainSpark = false
         eclipseXpBoost = false
         bellShieldBurst = false
+        hunterInstinct = false
+        frostCore = false
+        phaseStep = false
+        altFireDamageMult = 1f
+        eliteDamageMult = 1f
+        critChance = 0.05f
+        slowDurationMult = 1f
         activeEvolutions.clear()
         activePacts.clear()
         activeSynergies.clear()
@@ -451,6 +494,7 @@ class GameSimulation(
         input.dashPressed = false
         input.ultPressed = false
         input.bellPressed = false
+        input.altFirePressed = false
 
         seedAmbientAsh()
         spawnWaveOpening()
@@ -486,6 +530,12 @@ class GameSimulation(
             "evo_spark" -> { chainSpark = true; fireRateMult *= 1.08f; activeEvolutions.add("Grzmot Serii") }
             "evo_eclipse" -> { eclipseXpBoost = true; gemMagnetBonus += 6f; activeEvolutions.add("Sfera Zaćmienia") }
             "evo_bastion" -> { bellShieldBurst = true; maxShield += 1f; shield = min(maxShield, shield + 1f); activeEvolutions.add("Korona Bazaltu") }
+            "evo_hunter" -> { hunterInstinct = true; eliteDamageMult *= 1.32f; activeEvolutions.add("Instynkt Łowcy") }
+            "evo_arsenal" -> { altFireDamageMult *= 1.38f; altFireCooldownBase *= 0.88f; activeEvolutions.add("Arsenał Reliktów") }
+            "evo_tempest" -> { fireRateMult *= 1.13f; moveMult *= 1.08f; activeEvolutions.add("Burza Żaru") }
+            "evo_frost" -> { frostCore = true; slowOnHit = true; slowDurationMult *= 1.85f; activeEvolutions.add("Rdzeń Mrozu") }
+            "evo_phase" -> { phaseStep = true; dashCooldownBase *= 0.78f; maxShield += 1f; shield = min(maxShield, shield + 1f); activeEvolutions.add("Krok Fazowy") }
+            "evo_crit" -> { critChance = min(0.35f, critChance + 0.13f); activeEvolutions.add("Oko Egzekutora") }
             "pact_blood" -> { bloodPact = true; dmgMult *= 1.48f; maxShield = max(1f, maxShield - 1f); shield = min(shield, maxShield); activePacts.add("Pakt Krwi") }
             "pact_whisper" -> { whisperPact = true; moveMult *= 1.22f; ultCharge = min(1f, ultCharge + 0.45f); activePacts.add("Pakt Szeptu") }
             "pact_shadow" -> { shadowPact = true; fireRateMult *= 1.32f; gemMagnetBonus += 7f; activePacts.add("Pakt Cienia") }
@@ -519,6 +569,9 @@ class GameSimulation(
         }
         if (activeEvolutions.contains("Gwiazda") && activePacts.contains("Pakt Cienia")) {
             unlock("Nocne Zaćmienie") { gemMagnetBonus += 8f; moveMult *= 1.12f }
+        }
+        if (activeEvolutions.contains("Instynkt Łowcy") && activeEvolutions.contains("Oko Egzekutora")) {
+            unlock("Łowca Koron") { eliteDamageMult *= 1.18f; critChance = min(0.45f, critChance + 0.08f) }
         }
     }
 
@@ -691,10 +744,12 @@ class GameSimulation(
             showSubtitle("FALA $wave  ·  TEMPO ${"%.2f".format(tempoMultiplier)}×", 2.0f)
             audio.playCathedralVoice()
             spawnWaveOpening()
-            // Summon the Archon Boss every 3rd wave!
-            if (wave >= 3 && wave % 3 == 0 && activeBossSlot == -1 && wave != lastBossWave) {
-                lastBossWave = wave
-                spawnArchonBoss()
+            // A level guardian arrives every fifth wave; the Archon remains the third-wave boss.
+            if (activeBossSlot == -1 && wave != lastBossWave) {
+                when {
+                    wave >= 5 && wave % 5 == 0 -> { lastBossWave = wave; spawnGatekeeperBoss() }
+                    wave >= 3 && wave % 3 == 0 -> { lastBossWave = wave; spawnArchonBoss() }
+                }
             }
         }
 
@@ -734,11 +789,13 @@ class GameSimulation(
         if (input.dashPressed) { dashBufferTimer = 0.15f; input.dashPressed = false }
         if (input.ultPressed) { tryTriggerUlt(); input.ultPressed = false }
         if (input.bellPressed) { tryRingBell(); input.bellPressed = false }
+        if (input.altFirePressed) { triggerAltFire(); input.altFirePressed = false }
 
         if (jumpBufferTimer > 0f) jumpBufferTimer -= dt
         if (dashBufferTimer > 0f) dashBufferTimer -= dt
         if (dashCooldown > 0f) dashCooldown = max(0f, dashCooldown - dt * (if (adrenalineActive) 1.25f else 1f))
         if (invulnTimer > 0f) invulnTimer = max(0f, invulnTimer - dt)
+        if (altFireCooldown > 0f) altFireCooldown = max(0f, altFireCooldown - dt)
         if (ultActiveTimer > 0f) ultActiveTimer = max(0f, ultActiveTimer - dt)
 
         val pylonRate = if (pylonBoostActive) 1.9f else 1f
@@ -901,10 +958,13 @@ class GameSimulation(
         val maxActiveForWave = min(MAX_ENEMIES - 6, 7 + wave * 3)
         if (spawnTimer <= 0f && activeEnemyCount < maxActiveForWave) {
             val rate = max(0.50f, 2.05f - wave * 0.13f)
-            spawnTimer = rate
-            spawnRandomEnemy(forceElite = (randFloat() < (0.10f + wave * 0.02f).coerceAtMost(0.35f)))
+            spawnTimer = rate / (if (eventType == 1 && eventRemaining > 0f) 1.28f else 1f)
+            val eliteChance = (0.10f + wave * 0.025f + if (eventType == 2 && eventRemaining > 0f) 0.16f else 0f).coerceAtMost(0.48f)
+            spawnRandomEnemy(forceElite = randFloat() < eliteChance)
         }
 
+        updateWorldEvents(dt)
+        updateHazards(dt)
         updateEnemies(dt)
         updateProjectiles(dt)
         updateGems(dt)
@@ -1044,11 +1104,11 @@ class GameSimulation(
             val d = hypot(dx, dz)
             if (d < 17f) {
                 damageEnemy(i, 78f * dmgMult, isCrit = true)
-                if (d > 0.01f && eKind[i] != EnemyKind.ARCHON.id) {
+                if (d > 0.01f && !EnemyKind.entries[eKind[i]].isBoss) {
                     eVx[i] += (dx / d) * 15f
                     eVz[i] += (dz / d) * 15f
                 }
-                eStunTimer[i] = max(eStunTimer[i], if (eKind[i] == EnemyKind.ARCHON.id) 0.5f else 1.2f)
+                eStunTimer[i] = max(eStunTimer[i], if (EnemyKind.entries[eKind[i]].isBoss) 0.5f else 1.2f)
             }
         }
         spawnBurst(px, 1.2f, pz, 38, lastFlashR * 1.7f, lastFlashG * 1.7f, lastFlashB * 1.7f, 12f)
@@ -1250,7 +1310,7 @@ class GameSimulation(
                 continue
             }
             count++
-            if (eKind[i] == EnemyKind.ARCHON.id) bossFound = i
+            if (kind.isBoss) bossFound = i
             ePulsePhase[i] += dt * 3.1f * tempoMultiplier
             eHitFlash[i] = max(0f, eHitFlash[i] - dt * 6.5f)
             if (eSlowTimer[i] > 0f) {
@@ -1279,15 +1339,15 @@ class GameSimulation(
             eYaw[i] = atan2(dx, dz)
 
             // Boss Phase 2 transition (<50% HP!)
-            if (kind == EnemyKind.ARCHON && eBossPhase[i] == 1 && eHp[i] < eMaxHp[i] * 0.5f) {
+            if (kind.isBoss && eBossPhase[i] == 1 && eHp[i] < eMaxHp[i] * 0.55f) {
                 eBossPhase[i] = 2
                 triggerRipple(eX[i], eZ[i], 1.8f, 0.25f, 0.22f, 1.5f)
                 shockwaveDistort = 0.8f
                 shakeMag = 0.9f
                 showSubtitle("ARCHON II FAZA  ·  ZAĆMIENIE KRWI", 2.4f)
                 audio.playBossRoar()
-                spawnRandomEnemy(forceElite = false)
-                spawnRandomEnemy(forceElite = false)
+                spawnRandomEnemy(forceElite = kind == EnemyKind.GATEKEEPER)
+                spawnRandomEnemy(forceElite = kind == EnemyKind.GATEKEEPER)
             }
 
             // Separation steering
@@ -1307,7 +1367,7 @@ class GameSimulation(
             }
 
             val slowFactor = if (eSlowTimer[i] > 0f) 0.55f else 1f
-            val frenzy = (if (elite == EliteAffix.FRENZIED) 1.38f else 1f) * (1f + (tempoMultiplier - 1f) * 0.45f)
+            val frenzy = (if (elite == EliteAffix.FRENZIED) 1.38f else if (elite == EliteAffix.PHASED) 1.20f else 1f) * (1f + (tempoMultiplier - 1f) * 0.45f)
             val desiredSpeed = kind.speed * slowFactor * frenzy
 
             val moveWeight = when (kind) {
@@ -1315,7 +1375,11 @@ class GameSimulation(
                 EnemyKind.SPIDER -> 1.18f
                 EnemyKind.ORACLE -> if (dist < 11f) -0.35f else 0.7f
                 EnemyKind.CULTIST -> if (dist < 10f) -0.30f else 0.85f
-                EnemyKind.ARCHON -> if (dist < 9f) -0.2f else 0.75f
+                EnemyKind.ARCHON, EnemyKind.GATEKEEPER -> if (dist < 10f) -0.18f else 0.72f
+                EnemyKind.BRUTE -> 1.22f
+                EnemyKind.WRAITH -> if (dist < 6f) -0.15f else 1.15f
+                EnemyKind.MORTAR -> if (dist < 13f) -0.55f else 0.42f
+                EnemyKind.RIFTWEAVER -> if (dist < 8f) -0.18f else 0.68f
             }
             val targetVx = dirX * desiredSpeed * moveWeight + sepX
             val targetVz = dirZ * desiredSpeed * moveWeight + sepZ
@@ -1329,6 +1393,9 @@ class GameSimulation(
                 EnemyKind.SQUID -> eY[i] = 2.2f + sin(ePulsePhase[i]) * 0.35f
                 EnemyKind.ORACLE -> eY[i] = 3.1f + sin(ePulsePhase[i]) * 0.4f
                 EnemyKind.ARCHON -> eY[i] = 4.6f + sin(ePulsePhase[i] * 0.5f) * 0.65f
+                EnemyKind.GATEKEEPER -> eY[i] = 2.35f + sin(ePulsePhase[i] * 0.45f) * 0.28f
+                EnemyKind.WRAITH -> eY[i] = 1.9f + sin(ePulsePhase[i] * 1.7f) * 0.28f
+                EnemyKind.RIFTWEAVER -> eY[i] = 2.8f + sin(ePulsePhase[i] * 0.75f) * 0.46f
                 else -> Unit
             }
 
@@ -1489,7 +1556,7 @@ class GameSimulation(
                             spawnChainSpark(e, pDmg[i] * 0.45f)
                         }
                         if (slowOnHit) {
-                            eSlowTimer[e] = 2.4f
+                            eSlowTimer[e] = 2.4f * slowDurationMult
                             eStatus[e] = eStatus[e] or StatusFlags.SLOWED.bit
                         }
                         if (markOnHit) {
@@ -1534,17 +1601,21 @@ class GameSimulation(
 
     private fun damageEnemy(idx: Int, baseAmount: Float, isCrit: Boolean) {
         val kindId = eKind[idx]
-        val isBossTarget = kindId == EnemyKind.ARCHON.id
-        val isFlyer = kindId == EnemyKind.SQUID.id || kindId == EnemyKind.ORACLE.id || isBossTarget
+        val targetKind = EnemyKind.entries[kindId]
+        val isBossTarget = targetKind.isBoss
+        val isEliteTarget = eElite[idx] != EliteAffix.NONE.ordinal && !isBossTarget
+        val isFlyer = kindId == EnemyKind.SQUID.id || kindId == EnemyKind.ORACLE.id || kindId == EnemyKind.WRAITH.id || kindId == EnemyKind.RIFTWEAVER.id || isBossTarget
         val squidBonus = if (isFlyer) 1f + bestiaryTier(EnemyKind.SQUID) * 0.05f else 1f
-        val archonBonus = if (isBossTarget) 1f + bestiaryTier(EnemyKind.ARCHON) * 0.07f else 1f
+        val bossBonus = if (isBossTarget) 1f + bestiaryTier(targetKind) * 0.07f else 1f
+        val eliteBonus = if (isEliteTarget) eliteDamageMult * (if (hunterInstinct) 1.12f else 1f) else 1f
+        val rolledCrit = isCrit || randFloat() < critChance
         val oracleCritBonus = bestiaryTier(EnemyKind.ORACLE) * 0.05f
 
-        val critMult = if (isCrit) {
+        val critMult = if (rolledCrit) {
             (if (settings.selectedClass == PlayerClass.LANCER) 2.0f else 1.38f) + oracleCritBonus
         } else 1f
         val execMult = if (executeLowHp && eHp[idx] < eMaxHp[idx] * 0.22f) 1.55f else 1f
-        val finalDmg = baseAmount * critMult * execMult * squidBonus * archonBonus
+        val finalDmg = baseAmount * critMult * execMult * squidBonus * bossBonus * eliteBonus
         eHp[idx] -= finalDmg
         eHitFlash[idx] = 1f
         hitMarker = 1f
@@ -1553,7 +1624,7 @@ class GameSimulation(
             y = eY[idx] + (if (isBossTarget) 2.4f else 1.35f) + (randFloat() - 0.5f) * 0.35f,
             z = eZ[idx] + (randFloat() - 0.5f) * 0.65f,
             amount = max(1, finalDmg.toInt()),
-            isCrit = isCrit || execMult > 1.1f
+            isCrit = rolledCrit || execMult > 1.1f
         )
         audio.playHit(stereoPan(eX[idx], eZ[idx]))
         spawnBurst(eX[idx], eY[idx], eZ[idx], 5, 1.5f, 0.85f, 0.35f, 5.5f)
@@ -1596,7 +1667,7 @@ class GameSimulation(
                 triggerRipple(eX[idx], eZ[idx], 1.8f, 1.1f, 0.32f, 1.8f)
                 spawnDecal(eX[idx], eZ[idx], 6.8f, 2f)
                 spawnBurst(eX[idx], eY[idx], eZ[idx], 72, 2.2f, 1.2f, 0.32f, 14f)
-                showSubtitle("ARCHON POKONANY! +1 MAKS. TARCZA", 2.8f)
+                showSubtitle("${targetKind.title.uppercase()} POKONANY! +1 MAKS. TARCZA", 2.8f)
                 audio.playBossDeath()
                 for (g in 0 until 7) {
                     spawnGem(
@@ -2010,6 +2081,7 @@ class GameSimulation(
     private fun resetPools() {
         eActive.fill(false)
         pActive.fill(false)
+        hActive.fill(false)
         gActive.fill(false)
         dnActive.fill(false)
         ripStrength.fill(0f)
@@ -2045,7 +2117,7 @@ class GameSimulation(
             val fwdDot = dx * fwdX + dz * fwdZ
             val rightDot = dx * rightX + dz * rightZ
             val relAngle = atan2(rightDot, fwdDot) // 0 = ahead, +PI/2 = right, PI = behind
-            val isPriority = eElite[i] != 0 || eKind[i] == EnemyKind.ARCHON.id
+            val isPriority = eElite[i] != EliteAffix.NONE.ordinal || EnemyKind.entries[eKind[i]].isBoss || eKind[i] >= EnemyKind.MORTAR.id
             candidates.add(dist to RadarBlipHud(relAngle, (dist / maxRange).coerceIn(0.18f, 1f), isPriority))
         }
         if (candidates.isEmpty()) return emptyList()
@@ -2092,7 +2164,7 @@ class GameSimulation(
             threatArcAngleRad = threatArcAngle,
             threatArcStrength = if (settings.threatArc) threatArcStrength else 0f,
             bossActive = bValid,
-            bossName = if (bValid) "ARCHON ZAĆMIENIA · FAZA ${eBossPhase[bIdx]}" else "",
+            bossName = if (bValid) "${EnemyKind.entries[eKind[bIdx]].title.uppercase()} · FAZA ${eBossPhase[bIdx]}" else "",
             bossHpRatio = if (bValid) (eHp[bIdx] / max(1f, eMaxHp[bIdx])).coerceIn(0f, 1f) else 0f,
             bossPhase = if (bValid) eBossPhase[bIdx] else 1,
             subtitleText = subtitleText,
@@ -2111,7 +2183,13 @@ class GameSimulation(
             hdrActive = hdrActive,
             damageNumbers = damageNumbers,
             enemyMarkers = enemyMarkers,
-            radarBlips = computeRadarBlips()
+            radarBlips = computeRadarBlips(),
+            altFireCharge = (1f - altFireCooldown / altFireCooldownBase).coerceIn(0f, 1f),
+            altFireLabel = settings.selectedClass.altFireName(),
+            altFireDescription = settings.selectedClass.altFireDescription(),
+            classAbilityHint = "${settings.selectedClass.passiveTitle}: ${settings.selectedClass.passiveDesc}",
+            worldEventLabel = if (eventRemaining > 0f) eventLabel else "",
+            worldEventProgress = worldEventProgress
         )
     }
 
