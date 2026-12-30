@@ -4,6 +4,7 @@ import android.app.ActivityManager
 import android.content.Context
 import android.util.Base64
 import com.example.ember.model.ArenaType
+import com.example.ember.model.Artifact
 import com.example.ember.model.DifficultyTier
 import com.example.ember.model.FpsCap
 import com.example.ember.model.GameSettings
@@ -12,6 +13,7 @@ import com.example.ember.model.PlayerClass
 import com.example.ember.model.QualityPreset
 import com.example.ember.model.RunResult
 import com.example.ember.model.UserProfile
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.security.MessageDigest
@@ -92,6 +94,11 @@ class ProfileStore(private val context: Context) {
             if (count > 0) newBestiary[kindKey] = (newBestiary[kindKey] ?: 0) + count
         }
 
+        val newlyDiscovered = Artifact.entries
+            .filter { it.title in result.artifactsCollected || it.name in result.artifactsCollected }
+            .map { it.name }
+        val mergedArtifacts = current.discoveredArtifacts + newlyDiscovered
+
         val updated = current.copy(
             bestTimeSec = maxOf(current.bestTimeSec, result.timeSec),
             bestKills = maxOf(current.bestKills, result.kills),
@@ -103,6 +110,7 @@ class ProfileStore(private val context: Context) {
             bossesSlain = current.bossesSlain + result.bossesKilled,
             classMastery = newMastery,
             bestiaryKills = newBestiary,
+            discoveredArtifacts = mergedArtifacts,
             introSeen = true
         )
         save(updated, keepBackup = true)
@@ -192,6 +200,8 @@ class ProfileStore(private val context: Context) {
         profile.classMastery.forEach { (k, v) -> masteryJson.put(k, v) }
         val bestiaryJson = JSONObject()
         profile.bestiaryKills.forEach { (k, v) -> bestiaryJson.put(k, v) }
+        val artifactsJson = JSONArray()
+        profile.discoveredArtifacts.forEach { artifactsJson.put(it) }
 
         return JSONObject().apply {
             put("v", 3)
@@ -208,6 +218,7 @@ class ProfileStore(private val context: Context) {
             put("introSeen", profile.introSeen)
             put("classMastery", masteryJson)
             put("bestiaryKills", bestiaryJson)
+            put("discoveredArtifacts", artifactsJson)
             put("settings", JSONObject().apply {
                 put("quality", s.quality.name)
                 put("arena", s.arena.name)
@@ -300,6 +311,14 @@ class ProfileStore(private val context: Context) {
         } else {
             GameSettings()
         }
+        val artifactsArr = root.optJSONArray("discoveredArtifacts")
+        val discoveredSet = mutableSetOf<String>()
+        if (artifactsArr != null) {
+            for (idx in 0 until artifactsArr.length()) {
+                val item = artifactsArr.optString(idx, "")
+                if (item.isNotBlank()) discoveredSet.add(item)
+            }
+        }
         return UserProfile(
             bestTimeSec = root.optDouble("bestTimeSec", 0.0).toFloat(),
             bestKills = root.optInt("bestKills", 0),
@@ -314,7 +333,8 @@ class ProfileStore(private val context: Context) {
             metaRanks = metaMap,
             introSeen = root.optBoolean("introSeen", false),
             classMastery = masteryMap,
-            bestiaryKills = bestiaryMap
+            bestiaryKills = bestiaryMap,
+            discoveredArtifacts = discoveredSet
         )
     }
 

@@ -2,7 +2,6 @@ package com.example.ember.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,8 +18,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -58,7 +55,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -68,9 +64,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
-import com.example.ember.game.GameInput
 import com.example.ember.model.ArenaType
-import com.example.ember.model.EnemyKind
 import com.example.ember.model.FpsCap
 import com.example.ember.model.GameSettings
 import com.example.ember.model.MetaUpgrade
@@ -102,315 +96,6 @@ private fun romanLevel(level: Int): String = when (level) {
     3 -> "III"
     4 -> "IV"
     else -> "V"
-}
-
-@Composable
-fun Codex3DOverlay(
-    selectedKind: EnemyKind,
-    profile: UserProfile,
-    input: GameInput,
-    onSelectKind: (EnemyKind) -> Unit,
-    onBack: () -> Unit
-) {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .pointerInput(Unit) {
-                detectDragGestures { change, dragAmount ->
-                    change.consume()
-                    input.codexDragYaw += dragAmount.x
-                    input.codexDragPitch += dragAmount.y
-                }
-            }
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                IconButton(
-                    onClick = onBack,
-                    modifier = Modifier
-                        .background(ObsidianGlass, RoundedCornerShape(6.dp))
-                        .testTag("codex_back_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = stringResource(R.string.cd_back),
-                        tint = EmberGold
-                    )
-                }
-                Column {
-                    Text(
-                        text = stringResource(R.string.menu_codex),
-                        style = MaterialTheme.typography.headlineMedium.copy(letterSpacing = 2.4.sp),
-                        color = EmberGold
-                    )
-                    Text(
-                        text = stringResource(R.string.codex_hint),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = BellAmethystBright.copy(alpha = 0.85f)
-                    )
-                }
-            }
-
-            // Bottom gothic sheet keeping upper area fully clear for rotating 3D enemy pedestal
-            var filterIdx by remember { mutableIntStateOf(0) }
-            val filteredEntries = remember(filterIdx) {
-                when (filterIdx) {
-                    1 -> EnemyKind.entries.filter { !it.isMiniBoss && !it.isBoss }
-                    2 -> EnemyKind.entries.filter { it.isMiniBoss }
-                    3 -> EnemyKind.entries.filter { it.isBoss }
-                    else -> EnemyKind.entries.toList()
-                }
-            }
-            val topAccent = when {
-                selectedKind.isBoss -> ThreatCrimson
-                selectedKind.isMiniBoss -> EmberGold
-                else -> BellAmethystBright
-            }
-            val bottomAccent = when {
-                selectedKind.isBoss -> EmberGold
-                selectedKind.isMiniBoss -> ThreatCrimson
-                else -> EmberCopper
-            }
-
-            GothicPanel(
-                topAccent = topAccent,
-                bottomAccent = bottomAccent,
-                contentPadding = 14.dp,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 540.dp)
-                    .align(Alignment.CenterHorizontally)
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    // Category filter chips over all 13 bestiary entries
-                    val filterLabels = listOf(
-                        "WSZYSCY (${EnemyKind.entries.size})",
-                        "ZWYKLI (9)",
-                        "MINI-BOSSY (3)",
-                        "BOSS (1)"
-                    )
-                    LazyRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        items(filterLabels.size) { idx ->
-                            val active = filterIdx == idx
-                            Surface(
-                                onClick = {
-                                    filterIdx = idx
-                                    val first = when (idx) {
-                                        1 -> EnemyKind.entries.first { !it.isMiniBoss && !it.isBoss }
-                                        2 -> EnemyKind.entries.first { it.isMiniBoss }
-                                        3 -> EnemyKind.entries.first { it.isBoss }
-                                        else -> selectedKind
-                                    }
-                                    if (!when (idx) {
-                                            1 -> !selectedKind.isMiniBoss && !selectedKind.isBoss
-                                            2 -> selectedKind.isMiniBoss
-                                            3 -> selectedKind.isBoss
-                                            else -> true
-                                        }
-                                    ) {
-                                        onSelectKind(first)
-                                    }
-                                },
-                                color = if (active) EmberGold.copy(alpha = 0.22f) else ObsidianSurface,
-                                shape = RoundedCornerShape(6.dp),
-                                border = BorderStroke(1.dp, if (active) EmberGold else AshBorder),
-                                modifier = Modifier
-                                    .height(48.dp)
-                                    .testTag("codex_filter_$idx")
-                            ) {
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier.padding(horizontal = 10.dp)
-                                ) {
-                                    Text(
-                                        text = filterLabels[idx],
-                                        style = MaterialTheme.typography.labelMedium.copy(
-                                            fontSize = 10.sp,
-                                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
-                                        ),
-                                        color = if (active) EmberGold else AshText
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    LazyRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        items(filteredEntries) { k ->
-                            val sel = k == selectedKind
-                            val borderCol = when {
-                                sel && k.isBoss -> ThreatCrimson
-                                sel && k.isMiniBoss -> EmberGold
-                                sel -> EmberGold
-                                k.isBoss -> ThreatCrimson.copy(alpha = 0.55f)
-                                k.isMiniBoss -> EmberCopper.copy(alpha = 0.60f)
-                                else -> AshBorder
-                            }
-                            Surface(
-                                onClick = { onSelectKind(k) },
-                                color = if (sel) {
-                                    when {
-                                        k.isBoss -> ThreatCrimson.copy(alpha = 0.28f)
-                                        k.isMiniBoss -> EmberCopper.copy(alpha = 0.28f)
-                                        else -> BellAmethyst.copy(alpha = 0.28f)
-                                    }
-                                } else {
-                                    ObsidianSurface
-                                },
-                                shape = RoundedCornerShape(6.dp),
-                                border = BorderStroke(1.dp, borderCol),
-                                modifier = Modifier
-                                    .height(48.dp)
-                                    .testTag("codex_${k.name.lowercase()}")
-                            ) {
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier.padding(horizontal = 12.dp)
-                                ) {
-                                    val prefix = when {
-                                        k.isBoss -> "★ "
-                                        k.isMiniBoss -> "◈ "
-                                        else -> ""
-                                    }
-                                    Text(
-                                        text = "$prefix${k.title.uppercase()}",
-                                        style = MaterialTheme.typography.labelMedium.copy(
-                                            fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium
-                                        ),
-                                        color = when {
-                                            sel -> EmberGold
-                                            k.isBoss -> ThreatCrimson
-                                            k.isMiniBoss -> EmberCopper
-                                            else -> BoneText
-                                        }
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    GothicDivider(color = topAccent)
-
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        if (selectedKind.isBoss || selectedKind.isMiniBoss) {
-                            EmberArtImage(
-                                resId = if (selectedKind.isBoss) EmberArt.bossLeviathan else EmberArt.introEclipse,
-                                contentDescription = selectedKind.subtitle,
-                                modifier = Modifier
-                                    .size(56.dp)
-                                    .clip(RoundedCornerShape(6.dp))
-                            )
-                        }
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Row(
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(
-                                    text = selectedKind.subtitle,
-                                    style = MaterialTheme.typography.titleLarge,
-                                    color = if (selectedKind.isBoss || selectedKind.isMiniBoss) EmberGold else BoneText,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    when {
-                                        selectedKind.isBoss -> BadgeChip("BOSS", ThreatCrimson)
-                                        selectedKind.isMiniBoss -> BadgeChip("MINI-BOSS", EmberCopper)
-                                        else -> BadgeChip(selectedKind.categoryLabel, BellAmethystBright)
-                                    }
-                                    BadgeChip("HP ${selectedKind.baseHp.toInt()} · R ${selectedKind.radius}", ThreatCrimson)
-                                }
-                            }
-                            Text(selectedKind.threatDesc, style = MaterialTheme.typography.bodyMedium, color = AshText)
-                        }
-                    }
-                    Text(
-                        text = "Kontra: ${selectedKind.counterDesc}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = ShieldCyan
-                    )
-
-                    val bKills = profile.bestiaryCount(selectedKind)
-                    val bTier = profile.bestiaryTier(selectedKind)
-                    val bNext = profile.bestiaryNextTarget(selectedKind)
-                    val bFrac = if (bTier >= 3) 1f else (bKills.toFloat() / bNext.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f)
-                    val bBadge = when (bTier) {
-                        1 -> "PRÓG I"
-                        2 -> "PRÓG II"
-                        3 -> "PRÓG III · MAKS."
-                        else -> "NIEODKRYTY"
-                    }
-                    Surface(
-                        color = ObsidianSurface,
-                        shape = RoundedCornerShape(6.dp),
-                        border = BorderStroke(1.dp, if (bTier > 0) EmberGold.copy(alpha = 0.72f) else AshBorder),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "BESTIARIUSZ · $bKills / $bNext",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = if (bTier > 0) EmberGold else BoneText
-                                )
-                                BadgeChip(bBadge, if (bTier > 0) EmberGold else AshText)
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(5.dp)
-                                    .background(Color.White.copy(alpha = 0.12f), RoundedCornerShape(3.dp))
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxHeight()
-                                        .fillMaxWidth(bFrac)
-                                        .background(
-                                            Brush.horizontalGradient(listOf(ThreatCrimson, EmberCopper, EmberGold)),
-                                            RoundedCornerShape(3.dp)
-                                        )
-                                )
-                            }
-                            Text(
-                                text = selectedKind.bestiaryBonusLabel(bTier),
-                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.sp),
-                                color = if (bTier > 0) EmberGold else AshText
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
 }
 
 @Composable

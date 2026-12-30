@@ -207,115 +207,127 @@ enum class EnemyKind(
     val isMiniBoss: Boolean,
     val isBoss: Boolean,
     val threatDesc: String,
-    val counterDesc: String
+    val counterDesc: String,
+    val loreClassification: String,
+    val omenQuote: String,
+    val loreText: String
 ) {
     SQUID(
         0, "Squid", "Zwiastun Pustki",
         55f, 0.92f, 4.3f, false, false,
         "Lewitująca głowonoga sylwetka z mackami. Wystrzeliwuje zsynchronizowane szkarłatne pociski po krótkim rozbłysku.",
-        "Przerywaj ładowanie trafieniami lub odbij pociski Dzwonem jako kontrę."
+        "Przerywaj ładowanie trafieniami lub odbij pociski Dzwonem jako kontrę.",
+        "KLASYFIKACJA I · PŁÓD BEZGWIEZDNY",
+        "„Gdy dzwon milczy zbyt długo, woda pod posadzką zaczyna śnić o mackach.”",
+        "Pierwsze ze stworzeń, które przecisnęły się przez pękniętą kopułę Zaćmienia. Nie posiada kości ani wzroku — orientuje się wyłącznie po biciu serca ofiary i drganiach żaru w powietrzu."
     ),
     SPIDER(
         1, "Spider", "Tkacz Bazaltu",
         85f, 1.08f, 6.4f, false, false,
         "Agresywny łowca pędzący po mokrym bazalcie. Przyczaja się i wykonuje błyskawiczną szarżę.",
-        "Wykonaj Idealny Zryw tuż przed szarżą, aby spowolnić czas i zyskać +25% ULT."
+        "Wykonaj Idealny Zryw tuż przed szarżą, aby spowolnić czas i zyskać +25% ULT.",
+        "KLASYFIKACJA II · CHITYNA PROGU",
+        "„Słychać go wcześniej niż widać: sześć odnóży skrobiących zastygłą lawę.”",
+        "Obsydianowe pająki wykluwają się w szczelinach pękających płyt areny. Ich pancerz składa się ze stopionego popiołu i nerwów byłych pielgrzymów, dzięki czemu reagują ułamkiem sekundy na każdy ruch."
     ),
     ORACLE(
         2, "Oracle", "Oko Otchłani",
         145f, 1.25f, 2.7f, false, false,
         "Lewitujący obelisk z okiem. Rzuca wirujący pierścień ognia i kontroluje przestrzeń.",
-        "Zniszcz Lancą lub ULT. Jego rdzeń pęka żarem wraz ze spadkiem zdrowia."
+        "Zniszcz Lancą lub ULT. Jego rdzeń pęka żarem wraz ze spadkiem zdrowia.",
+        "KLASYFIKACJA III · ŚWIADEK ZAĆMIENIA",
+        "„Nie patrz w źrenicę obelisku, bo zapamiętasz imiona swoich poprzednich wcieleń.”",
+        "Kamienna kolumna wyrwana z dawnego obserwatorium Katedry, ożywiona przez czarną gwiazdę. Wewnątrz kamiennej skorupy płonie płynne słońce, które wyznacza rytm krwawych pierścieni."
     ),
     CULTIST(
         3, "Kultysta", "Kapłan Progu",
         98f, 0.96f, 3.8f, false, false,
         "Zakapturzony heretyk niosący kadzidło pustki. Posyła potrójną salwę ametystowych sigili.",
-        "Szybko wyeliminuj zanim ustawi kąt ognia lub odbij jego salwę Dzwonem."
+        "Szybko wyeliminuj zanim ustawi kąt ognia lub odbij jego salwę Dzwonem.",
+        "KLASYFIKACJA IV · CHÓR POPĘKANYCH UST",
+        "„Modlitwa bez głosu pali gardło lepiej niż żar; zostaje tylko fioletowy dym.”",
+        "Dawni akolici Wielkiego Dzwonu, którzy dobrowolnie wypalili oczy woskiem zaćmienia. Zamiast litanii śpiewają geometryczne klątwy, materializujące w powietrzu ostre ametystowe pieczęcie."
     ),
     WRAITH(
         4, "Cień Otchłani", "Skrytobójca Pustki",
         74f, 0.88f, 5.6f, false, false,
         "Widmowa zjawa z podwójnymi kosami. Przenika przestrzeń i pojawia się z boku gracza przed cięciem.",
-        "Śledź kompas-radar wokół celownika i wykonaj Zryw w bok, gdy pojawi się znak „!”."
+        "Śledź kompas-radar wokół celownika i wykonaj Zryw w bok, gdy pojawi się znak „!”.",
+        "KLASYFIKACJA V · FAŁDA PRZESTRZENI",
+        "„Każdy skok przez pustkę zostawia za tobą cień. Ten cień w końcu po ciebie wraca.”",
+        "Echa zrywów, których nie udało się dokończyć. Cień nie biega po podłodze — składa czasoprzestrzeń w wąską szczelinę i wyskakuje dokładnie tam, gdzie gracz odwrócił wzrok."
     ),
     JUGGERNAUT(
         5, "Kolos Bazaltu", "Opancerzony Tytan",
         245f, 1.48f, 2.35f, false, false,
         "Masywny strażnik z obsydianu i żaru. Uderza w ziemię, wywołując falę uderzeniową na bazalcie.",
-        "Trzymaj dystans i celuj w żarzący rdzeń głowy (trafienia krytyczne) lub ogłusz Dzwonem."
+        "Trzymaj dystans i celuj w żarzący rdzeń głowy (trafienia krytyczne) lub ogłusz Dzwonem.",
+        "KLASYFIKACJA VI · ŻYWA KATAPULTA",
+        "„Filary katedry nie runęły ze starości. Część z nich po prostu wstała.”",
+        "Zlepione magmą bloki katedralnych przypór, spięte brązowymi obręczami pokuty. Każdy jego krok wywołuje sejsmiczny wstrząs, a jedynym czułym punktem pozostaje odsłonięty piec na szczycie korpusu."
     ),
     LEECH(
         6, "Pijawka Krwi", "Krwiożerczy Rój",
         42f, 0.72f, 7.2f, false, false,
         "Błyskawiczny pasożyt sunący tuż nad płytami. Atakuje całymi stadami i wysysa tarczę z bliska.",
-        "Rozbij rój Żniwiarzem lub Alt-Ogniem zanim otoczy cię na krawędzi."
+        "Rozbij rój Żniwiarzem lub Alt-Ogniem zanim otoczy cię na krawędzi.",
+        "KLASYFIKACJA VII · SZEPT ŻYŁ",
+        "„Jedna jest tylko ukłuciem. Dwanaście potrafi zgasić tarczę zanim zdążysz nabrać tchu.”",
+        "Larwalna forma krwawego zaćmienia, przyciągana przez samą obecność naładowanej tarczy. Pijawki komunikują się dźwiękiem o częstotliwości tętna, synchronizując okrążenie ofiary."
     ),
     SERAPH(
         7, "Upadły Serafin", "Skrzydlaty Sędzia",
         125f, 1.12f, 3.5f, false, false,
         "Złocisty anioł o pękniętej aureoli. Unosi się wysoko i wystrzeliwuje zbieżne bliźniacze promienie.",
-        "Celuj w świetlistą koronę i zrywaj w bok w momencie rozbłysku skrzydeł."
+        "Celuj w świetlistą koronę i zrywaj w bok w momencie rozbłysku skrzydeł.",
+        "KLASYFIKACJA VIII · ZŁAMANA AUREOLA",
+        "„Kiedy niebo pękło na pół, jego posłańcy zachowali skrzydła, ale zapomnieli litości.”",
+        "Posągowy konstrukt z pozłacanego brązu i spalonych piór. Jego aureola obraca się jak celownik słoneczny, skupiając dwa krzyżujące się promienie nad głową heretyka."
     ),
     SENTINEL(
         8, "Wieża Żaru", "Strażnik Obelisku",
         180f, 1.18f, 1.45f, false, false,
         "Ciężka pływająca wieżyczka z brązu i obsydianu. Miota rotacyjne krzyżowe salwy ognia.",
-        "Idealny cel dla Lancy Próżni i Alt-Ognia – nie ma dużego tempa ucieczki."
+        "Idealny cel dla Lancy Próżni i Alt-Ognia – nie ma dużego tempa ucieczki.",
+        "KLASYFIKACJA IX · LATARNIA OBLĘŻENIA",
+        "„Obraca się wolniej niż wiatr, lecz nigdy nie zasypia i nie przerywa ognia.”",
+        "Starożytna maszyna strażnicza Katedry, przeprogramowana przez puls Archona. W jej mosiężnym wnętrzu krąży niewygasły żagiew z pierwszego dnia zaćmienia."
     ),
     HERALD(
         9, "Herold Popiołu", "Mini-Boss · Zwiastun Żaru",
         480f, 1.65f, 4.1f, true, false,
         "Skrzydlaty czempion o ognistej koronie. Doskakuje nad gracza i zasypuje arenę meteorytowym pierścieniem.",
-        "Skocz nad falą uderzeniową lub wykonaj Miażdżący Zryw; pokonanie daje Artefakt."
+        "Skocz nad falą uderzeniową lub wykonaj Miażdżący Zryw; pokonanie daje Artefakt.",
+        "CZEMPION PROGU · KORONA POPIOŁU",
+        "„Jego przybycie zwiastuje deszcz iskier i zapach spalonego mosiądzu.”",
+        "Najwyższy generał płonących zastępów, wywyższony podczas upadku zewnętrznych murów. Nosi na skroniach rozżarzoną obręcz Dzwonu, która zamienia każdy upadek z wysokości w krąg ognia."
     ),
     MATRIARCH(
         10, "Matka Pająków", "Mini-Boss · Pani Gniazda",
         560f, 1.78f, 3.6f, true, false,
         "Masywna pajęcza królowa o szkarłatnym odwłoku. Przywołuje Pijawki i pluje wachlarzem jadowitych kul.",
-        "Priorytetowo niszcz ją Alt-Ogniem i Dzwonem zanim zapełni arenę rojem."
+        "Priorytetowo niszcz ją Alt-Ogniem i Dzwonem zanim zapełni arenę rojem.",
+        "CZEMPION PROGU · MATKA ROJU",
+        "„Pod bazaltową płytą kryją się setki kokonów. Wszystkie biją w jednym rytmie.”",
+        "Prastary organizm gnieżdżący się w podziemnych katakumbach pod Katedrą. Jej szkarłatny odwłok przechowuje krew setek poległych wędrowców, zasilając kolejne mioty Pijawek."
     ),
     INQUISITOR(
         11, "Arcyinkwizytor", "Mini-Boss · Sędzia Katedry",
         520f, 1.56f, 3.9f, true, false,
         "Wysoki kardynał pustki z rogatym pastorałem. Teleportuje się po arenie i posyła ametystową gwiazdę.",
-        "Odbij jego gwiazdę Dzwonem – każde parowanie zadaje mu ogromne obrażenia krytyczne."
+        "Odbij jego gwiazdę Dzwonem – każde parowanie zadaje mu ogromne obrażenia krytyczne.",
+        "CZEMPION PROGU · SĘDZIA WIECZNOŚCI",
+        "„Wyrok zapadł zanim otwarto bramy. My jesteśmy jedynie echem pieczęci.”",
+        "Ostatni żywy hierarcha starego zakonu, który zawarł przymierze z Zaćmieniem w zamian za nieśmiertelność z popiołu. Jego rogaty pastorał otwiera krótkie tunele między filarami."
     ),
     ARCHON(
         12, "Archon", "Archon Zaćmienia",
         980f, 2.25f, 2.6f, false, true,
         "Tytaniczna istota z płonącym okiem i wirującymi pierścieniami. W II fazie przywołuje burzę pocisków i sługi.",
-        "Korzystaj z Pylonów, Idealnego Zrywu i parowania Dzwonem. Pokonanie daje +1 maks. tarczę i Artefakt."
-    ),
-    SAPPER(
-        13, "Saper Szczelin", "Inżynier Min Pustki",
-        155f, 0.98f, 2.9f, false, false,
-        "Stawia runiczne ładunki i wyrasta z nich tymczasowe kolce, zamykając bezpieczne przejścia.",
-        "Nie ścigaj go po arenie. Rozbrajaj presję, niszcząc go przed rozstawieniem kolejnych pułapek."
-    ),
-    MORTAR(
-        14, "Moździerz Pustki", "Artylerzysta Otchłani",
-        185f, 1.16f, 1.8f, false, false,
-        "Trzyma dystans i oznacza fragment areny przed bombardowaniem z góry.",
-        "Czerwony krąg to strefa śmierci. Zmień pozycję podczas odliczania i ukarz go po salwie."
-    ),
-    RIFTWEAVER(
-        15, "Tkacz Szczelin", "Kapłan Rozdarcia",
-        220f, 1.14f, 2.65f, false, false,
-        "Krąży wokół celu, wypluwa spiralne pociski i przyzywa sługi przez otwarte szczeliny.",
-        "Priorytetowy cel. Długie ignorowanie Tkacza zmienia arenę w gęstą sieć pocisków."
-    ),
-    HARPOONER(
-        16, "Łańcuchowy Oprawca", "Łowca na Uwięzi",
-        195f, 1.24f, 3.15f, false, false,
-        "Wystrzeliwuje kotwicę, która po trafieniu ściąga gracza w stronę niebezpiecznej strefy.",
-        "Zryw w bok zerwie łańcuch. Nie pozwól mu ustawić cię przy krawędzi."
-    ),
-    GATEKEEPER(
-        17, "Strażnik Bram Zaćmienia", "Strażnik Poziomu",
-        1580f, 2.48f, 2.1f, false, true,
-        "Monumentalny strażnik zamyka przejścia kolumnami energii, rozrzuca kliny pocisków i przyzywa elitarną eskortę.",
-        "Przeskakuj przez kolce, opuszczaj oznaczone strefy i atakuj po zakończeniu wachlarza pocisków."
+        "Korzystaj z Pylonów, Idealnego Zrywu i parowania Dzwonem. Pokonanie daje +1 maks. tarczę i Artefakt.",
+        "BYT NAJWYŻSZY · WŁADCA PĘKNIĘTEGO NIEBA",
+        "„Nie jest bogiem. Jest blizną na niebie, która nauczyła się patrzeć w dół.”",
+        "Suweren Zaćmienia uwięziony dokładnie nad Wielkim Dzwonem Katedry. Dwa koncentryczne pierścienie mosiądzu i płonąca źrenica kierują grawitacją całej areny. Gdy jego pancerz pęka w II fazie, sam horyzont zaczyna krwawić."
     );
 
     val categoryLabel: String
@@ -371,11 +383,6 @@ enum class EnemyKind(
             MATRIARCH -> "${prefix}+${eff * 6}% obrażeń od strefy Dzwonu i Zrywu"
             INQUISITOR -> "${prefix}+${eff * 8}% obrażeń odbitych parowaniem"
             ARCHON -> "${prefix}+${eff * 7}% obr. w bossów, +${eff * 12} Odłamków za Archona"
-            SAPPER -> "${prefix}+${eff * 6}% obrażeń przeciw pułapkom i przyzwanym obiektom"
-            MORTAR -> "${prefix}+${eff * 6}% odporności na ostrzał obszarowy"
-            RIFTWEAVER -> "${prefix}+${eff * 5}% obrażeń przeciw przyzwanym sługom"
-            HARPOONER -> "${prefix}+${eff * 0.25f} s dłuższego okna na zerwanie łańcucha"
-            GATEKEEPER -> "${prefix}+${eff * 8}% obrażeń w Strażników, +${eff * 18} Odłamków za Strażnika"
         }
     }
 }
@@ -383,20 +390,205 @@ enum class EnemyKind(
 enum class Artifact(
     val title: String,
     val desc: String,
-    val accentHex: Long
+    val accentHex: Long,
+    val archiveCode: String,
+    val originSource: String,
+    val omenQuote: String,
+    val loreText: String,
+    val synergyHint: String
 ) {
-    BASALT_HEART("Serce Bazaltu", "+1 maks. tarcza i wybuch kolców przy ciosie", 0xFF2DCAD9),
-    CROWN_OF_ASH("Korona Żaru", "Płonąca aura pali pobliskich wrogów co sekundę", 0xFFE89B3C),
-    VOID_PENDULUM("Wahadło Pustki", "−18% czasu odnowienia Alt-Ognia, Dzwonu i Zrywu", 0xFFC77DFF),
-    VAMPIRE_FANG("Kieł Wampira", "Co 15 zabójstw regeneruje +1 tarczę", 0xFFE83340),
-    STORM_EYE("Oko Burzy", "Trafienia krytyczne wywołują łańcuchową błyskawicę", 0xFF39D2C0),
-    BLOOD_CHALICE("Krwawy Kielich", "+38% obrażeń gdy posiadasz ≤ 1 tarczę", 0xFFD92638),
-    SHADOW_FEATHER("Pióro Cienia", "+1 dodatkowy skok w powietrzu (potrójny skok)", 0xFF9D4EDD),
-    GLASS_LANCE("Szklana Lanca", "+32% obrażeń i +1 przebicie", 0xFFFFCF75),
-    ECLIPSE_CLOCK("Zegar Zaćmienia", "Idealny Zryw dłużej spowalnia czas i rani wrogów", 0xFFE89B3C),
-    MARTYR_SEAL("Pieczęć Męczennika", "Pęknięcie tarczy wywołuje falę ogłuszającą wrogów", 0xFFE83340),
-    ALCHEMIST_ORB("Sfera Alchemika", "+40% XP z klejnotów i +5 j. magnesu", 0xFF2DCAD9),
-    EXECUTIONER_MARK("Piętno Kata", "+25% obrażeń przeciw elitom, mini-bossom i bossom", 0xFFFFB703)
+    BASALT_HEART(
+        "Serce Bazaltu",
+        "+1 maks. tarcza i wybuch kolców przy ciosie",
+        0xFF2DCAD9,
+        "RELIKT I · KATEDRALNY",
+        "Relikwiarz Areny · Mini-Bossy · Archon",
+        "„Kamień nauczył się bić w chwili, gdy wchłonął pierwsze pęknięcie tarczy.”",
+        "Skrystalizowany rdzeń wyrwany z piersi pierwotnego Kolosa. Kiedy tarcza posiadacza ulega naruszeniu, bazaltowe igły wystrzeliwują promieniście, przebijając napastników zanim cofną się w cień.",
+        "Najmocniejsze ze Strażnikiem Progu (bazowo 4 tarcze) i ewolucją Odwetu Cierni."
+    ),
+    CROWN_OF_ASH(
+        "Korona Żaru",
+        "Płonąca aura pali pobliskich wrogów co sekundę",
+        0xFFE89B3C,
+        "RELIKT II · OFIARNY",
+        "Herold Popiołu · Relikwiarz Areny",
+        "„Kto wkłada obręcz żaru, nie potrzebuje pochodni — sam staje się pożogą.”",
+        "Pęknięta diadema stopiona z brązu koksowników Otchłani. Unosi się tuż nad hełmem wędrowca, wypalając roje Pijawek i Pająków samym zbliżeniem.",
+        "Tworzy niszczący pierścień ognia ze Żniwiarzem Popiołu i agresywnym Zrywem."
+    ),
+    VOID_PENDULUM(
+        "Wahadło Pustki",
+        "−18% czasu odnowienia Alt-Ognia, Dzwonu i Zrywu",
+        0xFFC77DFF,
+        "RELIKT III · CHRONO-OKKULT",
+        "Arcyinkwizytor · Relikwiarz Areny",
+        "„W katedrze bez słońca czas odmierza tylko drżenie mosiądzu.”",
+        "Ciężarek wyrzeźbiony z czarnego szkliwa wahający się wbrew grawitacji. Jego ciche tykanie przyspiesza ładowanie wszystkich zaklęć i skraca czas między zrywami.",
+        "Kluczowy relikt dla Kantora Dzwonu i taktyk opartych na ciągłym parowaniu Dzwonem."
+    ),
+    VAMPIRE_FANG(
+        "Kieł Wampira",
+        "Co 15 zabójstw regeneruje +1 tarczę",
+        0xFFE83340,
+        "RELIKT IV · KRWAWY",
+        "Kapliczka Krwi · Matka Pająków",
+        "„Każda zgaszona iskra wroga przedłuża oddech twojej tarczy o jedną sekundę.”",
+        "Złamany kieł pradawnej bestii spod katakumb, wciąż ciepły w dotyku. Wchłania resztki esencji z pokonanych rojem sług, spajając pęknięcia w pancerzu.",
+        "Kumuluje się z pasywką Żniwiarza Popiołu i perkiem Krwiożercy podczas fal Pijawek."
+    ),
+    STORM_EYE(
+        "Oko Burzy",
+        "Trafienia krytyczne wywołują łańcuchową błyskawicę",
+        0xFF39D2C0,
+        "RELIKT V · AETHERYCZNY",
+        "Relikwiarz Areny · Archon Zaćmienia",
+        "„Gdy źrenica pęka na ułamek sekundy, wyładowanie szuka najbliższego serca.”",
+        "Szklana soczewka ze szczytu Wyroczni, zamknięta w srebrnej oprawie. Każdy krytyczny cios otwiera wyładowanie łukowe przeskakujące po stłoczonych wrogach.",
+        "Dewastujące w połączeniu z Kustoszem Lancy (2× kryt) i Ołtarzem Alchemika."
+    ),
+    BLOOD_CHALICE(
+        "Krwawy Kielich",
+        "+38% obrażeń gdy posiadasz ≤ 1 tarczę",
+        0xFFD92638,
+        "RELIKT VI · POKUTNY",
+        "Kapliczka Krwi · Mini-Bossy",
+        "„Im cieńsza ściana między życiem a nicością, tym ostrzejsza stal.”",
+        "Rytualny kielich z ciemnego brązu, który napełnia się jedynie w obliczu agonii. Kiedy zostaje ostatnia tarcza, broń wibruje karmazynowym ogniem.",
+        "Stworzony dla Pokutnika (pasywka przy 1 tarczy daje łącznie ponad +80% obrażeń)."
+    ),
+    SHADOW_FEATHER(
+        "Pióro Cienia",
+        "+1 dodatkowy skok w powietrzu (potrójny skok)",
+        0xFF9D4EDD,
+        "RELIKT VII · ETAPOWY",
+        "Relikwiarz Areny · Serafini",
+        "„Upadłe anioły nie spadały z nieba — schodziły po niewidzialnych stopniach.”",
+        "Zwęglona lotka Upadłego Serafina zachowująca ułamek dawnej lewitacji. Pozwala zmienić kierunek wysoko nad falami uderzeniowymi Archona i Kolosa.",
+        "Daje pełne bezpieczeństwo nad falami Herolda i umożliwia ataki z góry Moździerzem."
+    ),
+    GLASS_LANCE(
+        "Szklana Lanca",
+        "+32% obrażeń i +1 przebicie",
+        0xFFFFCF75,
+        "RELIKT VIII · PRYZMATYCZNY",
+        "Relikwiarz Areny · Wybory Artefaktów",
+        "„Ostrze tak cienkie, że przecina cień zanim dotrze do ciała.”",
+        "Kruchliwy odłamek pryzmatu Zaćmienia o krawędzi ostrej jak promień. Zwiększa surową moc każdego strzału i pozwala kulom przechodzić na wylot przez szeregi.",
+        "Wzmacnia zarówno pojedyncze strzały Lancy Próżni, jak i grad pocisków Żniwiarza."
+    ),
+    ECLIPSE_CLOCK(
+        "Zegar Zaćmienia",
+        "Idealny Zryw dłużej spowalnia czas i rani wrogów",
+        0xFFE89B3C,
+        "RELIKT IX · TEMPORALNY",
+        "Relikwiarz Areny · Pylony Zaćmienia",
+        "„Kto uciekł przed ciosem o szerokość włosa, kradnie wrogom całe uderzenie serca.”",
+        "Zatrzymany zegar słoneczny ze wskazówkami z kości słoniowej. Rozszerza okno Idealnego Zrywu i uwalnia rozbłysk raniący ścigające cię cienie.",
+        "Znakomite z Wędrowcem oraz przy walce z Pająkami i Arcyinkwizytorem."
+    ),
+    MARTYR_SEAL(
+        "Pieczęć Męczennika",
+        "Pęknięcie tarczy wywołuje falę ogłuszającą wrogów",
+        0xFFE83340,
+        "RELIKT X · OBRONNY",
+        "Kapliczka Krwi · Strażnicy Katedry",
+        "„Upadek na kolana bywa tylko sygnałem do kontrofensywy.”",
+        "Żelazny sygnet noszony przez obrońców dolnej nawy. W chwili utraty tarczy uwalnia czystą falę dźwiękową, dając bezcenne półtorej sekundy na odskok.",
+        "Ratuje życie w trybie Otchłań i pozwala natychmiast przejść do kontrataku Alt-Ogniem."
+    ),
+    ALCHEMIST_ORB(
+        "Sfera Alchemika",
+        "+40% XP z klejnotów i +5 j. magnesu",
+        0xFF2DCAD9,
+        "RELIKT XI · ALCHEMICZNY",
+        "Relikwiarz Areny · Wieże Żaru",
+        "„Popiół i kryształ duszy przyciągają się jak żelazo i magnes Dzwonu.”",
+        "Wirująca szklana kula z płynnym złotem i rtęcią. Rozciąga pole magnetyczne wokół postaci i destyluje więcej wiedzy z każdego upuszczonego klejnotu.",
+        "Pozwala błyskawicznie zdobywać wyższe poziomy Ewolucji i Paktów we wczesnych falach."
+    ),
+    EXECUTIONER_MARK(
+        "Piętno Kata",
+        "+25% obrażeń przeciw elitom, mini-bossom i bossom",
+        0xFFFFB703,
+        "RELIKT XII · SUWERENNY",
+        "Archon Zaćmienia · Mini-Bossy",
+        "„Znak wypalony w brązie oznacza cele zbyt potężne, by zginąć przypadkiem.”",
+        "Starożytna pieczęć katedralnych egzekutorów, reagująca na aurę elit i władców Otchłani. Kieruje pełen impet pocisków prosto w najgroźniejsze byty na arenie.",
+        "Obowiązkowe wzmocnienie na fazy Archona Zaćmienia oraz fale Pancernej i Krwawej Elity."
+    )
+}
+
+enum class LoreChapter(
+    val romanNumeral: String,
+    val title: String,
+    val classification: String,
+    val epigraph: String,
+    val chronicle: String,
+    val fieldNote: String,
+    val accentHex: Long,
+    val artPlateOrdinal: Int
+) {
+    ECLIPSE_OVER_CATHEDRAL(
+        "I",
+        "Zaćmienie Nad Katedrą",
+        "KSIĘGA POCZĄTKU · ARCHIWUM KATEDRY",
+        "„Nie słońce zgasło tamtego wieczoru — to czarna źrenica otworzyła się nad iglicami i wypiła kolory świata.”",
+        "Przed Zaćmieniem Zatopiona Katedra była jedynie latarnią żeglarzy na krawędzi bazaltowego morza. Gdy niebo rozdarł purpurowy horyzont, kamienne łuki stężały w bezczasie, a koksowniki zaczęły płonąć ogniem karmionym popiołem dawnych modlitw. Od tamtej pory każdy, kto przekroczy Próg, słyszy jedynie wiatr niosący echa dawnych chórów.",
+        "Zwróć uwagę na arenę Katedra Dzwonu: łuki i sztandary nadają kierunek orientacji podczas szybkich Zrywów.",
+        0xFFC77DFF,
+        0
+    ),
+    GREAT_BELL_OF_VOID(
+        "II",
+        "Wielki Dzwon Próżni",
+        "LITURGIA ODRZUTU · KSIĘGA DŹWIĘKU",
+        "„Spiż nie słucha modlitw. Spiż pamięta tylko uderzenie, które łamie wrogie pociski w locie.”",
+        "Zawieszony piętnaście sążni ponad środkiem areny Dzwon odlano z przetopionych mieczy i dzwonków pokutnych. Jego dźwięk nie rozchodzi się w powietrzu — rozcina czasoprzestrzeń koncentryczną falą, odwracając pęd wystrzelonych przeciw wędrowcowi sigili i zamieniając gniew wrogów w broń przeciw nim samym.",
+        "Uderzenie Dzwonem w chwili lotu ametystowej gwiazdy Arcyinkwizytora lub salwy Kultystów odbija je ze zwielokrotnioną mocą krytyczną.",
+        0xFFE89B3C,
+        1
+    ),
+    CANON_OF_SEVEN_ASHES(
+        "III",
+        "Siedmiu Wybrańców Progu",
+        "REJESTR ZBROJOWNI · ZAPIS KLAS",
+        "„Każdy przyszedł z innym orężem i innym grzechem, lecz wszyscy płacą tym samym popiołem.”",
+        "W kronikach przetrwały imiona siedmiu archetypów: od Wędrowca i Kustosza Lancy przez Kantora Dzwonu aż po Pokutnika igrającego ze śmiercią na jednej tarczy. Każdy może chwycić dowolną z siedmiu relikwiowych broni w Zbrojowni, łącząc własną pasywkę i ULT z unikalnym strzałem alternatywnym.",
+        "Eksperymentuj z zamianą broni w menu: np. Strażnik Progu z Lancą Próżni lub Pokutnik z Krwawym Moździerzem zmieniają tempo całej wyprawy.",
+        0xFF2DCAD9,
+        3
+    ),
+    BLOOD_PYLONS_AND_SHARDS(
+        "IV",
+        "Pylony i Cykl Popiołu",
+        "TRAKTAT OŁTARZOWY · MECHANIKA PYLONU",
+        "„Krew wsiąka w bazalt, lecz żar z niej wydobyty karmi odłamki dla następnego wcielenia.”",
+        "Na Ołtarzu Zaćmienia cztery starożytne pylony pulsują karmazynowym światłem. Zbliżenie się do nich przyspiesza regenerację superumiejętności, lecz przyciąga elitarną straż. Po śmierci śmiertelna powłoka rozpada się w popiół, a zebrane Odłamki Popiołu pozostają na Ołtarzu ulepszeń na zawsze.",
+        "Odwiedzaj zakładkę OŁTARZ w Opcjach po każdym biegu, by na stałe wzmacniać moc, szybkostrzelność i dodatkowe Przelosowania.",
+        0xFFE83340,
+        2
+    ),
+    ANATOMY_OF_ARCHON(
+        "V",
+        "Anatomia Archona",
+        "RAPORT NAJWYŻSZY · BYT XII",
+        "„Gdy pierwsza skorupa pęka, niebo otwiera się szerzej — i wtedy zaczyna się prawdziwy sąd.”",
+        "Archon Zaćmienia nie jest zwykłym władcą hordy: jest żywą pieczęcią utrzymującą wyrwę nad bazaltową platformą. W pierwszej fazie bada intruza precyzyjnymi salwami; poniżej połowy zdrowia przechodzi w stan wściekłości, otaczając platformę wirującymi pierścieniami ognia i wzywając posiłki.",
+        "Obserwuj pierścienie telegrafowania ataku nad głowami Mini-Bossów i Archona — rosnący czerwony sigil daje dokładny czas na Zryw.",
+        0xFFFFB703,
+        2
+    ),
+    FORGOTTEN_RELIQUARY(
+        "VI",
+        "Przymierza i Przeobrażenia",
+        "KODEKS HERETYCKI · EWOLUCJE I PAKTY",
+        "„Zwykła stal rdzewieje w popiele. Dopiero pakt ze strachem daje broni głos.”",
+        "Zebrane z pokonanych wrogów klejnoty budzą w broni ukryte ścieżki: od błyskawic łańcuchowych po Pakt Cienia przyspieszający serie. Najsilniejsze Relikty drzemią jednak w kapliczkach areny oraz w ciałach Mini-Bossów — ich zdobycie potrafi całkowicie odwrócić losy beznadziejnej fali.",
+        "Kontrakty fal i kapliczki pojawiające się na arenie przyspieszają zdobywanie Odłamków oraz rzadkich Artefaktów.",
+        0xFF39D2C0,
+        0
+    )
 }
 
 enum class ArenaMutator(
@@ -423,10 +615,7 @@ enum class EliteAffix(val label: String, val colorHex: Long) {
     NONE("", 0x00000000),
     ARMORED("Pancerna", 0xFF2DCAD9),
     FRENZIED("Szalona", 0xFFFFB703),
-    BLOOD("Krwawa", 0xFFE83340),
-    PHASED("Fazowa", 0xFF39D2C0),
-    BROOD("Rojowa", 0xFFFFC86B),
-    VOIDBOUND("Pustki", 0xFFC77DFF)
+    BLOOD("Krwawa", 0xFFE83340)
 }
 
 enum class StatusFlags(val bit: Int) {
@@ -441,6 +630,123 @@ enum class ChoiceKind {
     PACT,
     SYNERGY,
     ARTIFACT
+}
+
+enum class SynergyDef(
+    val title: String,
+    val partA: String,
+    val partB: String,
+    val effectSummary: String,
+    val accentHex: Long
+) {
+    BLOOD_LANCE(
+        "Krwawa Lanca",
+        "Lanca",
+        "Pakt Krwi",
+        "+28% obr. · +1 przebicie · zabójstwa przebiciem wywołują Krwawy Wybuch AoE",
+        0xFFE83340
+    ),
+    BELL_JUDGMENT(
+        "Sąd Dzwonu",
+        "Echo Dzwonu",
+        "Korona Bazaltu",
+        "−1.5 s odnowienia Dzwonu · Dzwon uderza podwójnie i odnawia pełną tarczę",
+        0xFFC77DFF
+    ),
+    EMBER_STORM(
+        "Burza Żaru",
+        "Żar Serii",
+        "Grzmot Serii",
+        "+20% szybkostrzelności · iskry łańcuchowe skaczą aż na 4 wrogów",
+        0xFFFFB703
+    ),
+    NIGHT_ECLIPSE(
+        "Nocne Zaćmienie",
+        "Gwiazda",
+        "Pakt Cienia",
+        "+8 j. magnesu · +12% szybkości · piętnowani wrogowie dają +2.5% ULT",
+        0xFF2DCAD9
+    ),
+    ALCHEMIST_JUDGMENT(
+        "Sąd Alchemika",
+        "Rytm Alchemii",
+        "Odłamek Relikwii",
+        "−22% CD Alt-Ognia · +25% obr. Alt · Alt-Ogień wypuszcza 2 pociski tropiące",
+        0xFFFFCF75
+    ),
+    GOLDEN_VAMPIRE(
+        "Złoty Krwiopijca",
+        "Krwiopijca",
+        "Furia Krawędzi",
+        "+18% obr. · odnawia tarczę co 12 zabójstw (+1 tarcza natychmiast)",
+        0xFFD92638
+    ),
+    IMMORTAL_BASTION(
+        "Nieśmiertelny Bastion",
+        "Tarcza Fazowa",
+        "Mistrz Dzwonu",
+        "+1 maks. tarcza · parowanie Dzwonem skraca CD Alt-Ognia o 50%",
+        0xFF2DCAD9
+    ),
+    SHARD_STORM(
+        "Burza Odłamków",
+        "Płomień Katedry",
+        "Zguba Kolosów",
+        "+22% obr. · aura Płomienia Katedry zadaje kryty elity i bossom",
+        0xFFE89B3C
+    ),
+    PRISM_RICOCHET(
+        "Pryzmat Odbicia",
+        "Odbicie Pustki",
+        "Grot Zaćmienia",
+        "+20% mocy krytów · przebijający strzał rozszczepia rykoszetujący pocisk",
+        0xFF2DCAD9
+    ),
+    FROST_CATACLYSM(
+        "Lodowy Kataklizm",
+        "Mroźna Nova",
+        "Sierp",
+        "+18% obr. · spowolnieni wrogowie otrzymują +28% dodatkowych obrażeń",
+        0xFF39D2C0
+    ),
+    BLOOD_ECHO(
+        "Krwawy Pogłos",
+        "Pogłos Relikwii",
+        "Rozbłysk Krwi",
+        "Alt-Ogień piętnuje trafionych · zabicie piętnowanego wywołuje Krwawą Novę",
+        0xFFE83340
+    ),
+    ORACLE_HEART(
+        "Serce Wyroczni",
+        "Oko Zagłady",
+        "Bliźniacze Strzały",
+        "+10% szansy kryta · każde trafienie krytyczne ładuje +5% Alt-Ognia",
+        0xFFFFC86B
+    ),
+    ETERNAL_LOOP(
+        "Pętla Wieczności",
+        "Pętla Zaćmienia",
+        "Kaskada Żaru",
+        "+15% szybkostrzelności · zabicie Elity lub Bossa wydłuża ULT o +1.2 s",
+        0xFFC77DFF
+    ),
+    PHANTOM_FLIGHT(
+        "Widmowy Lot",
+        "Krok Cienia",
+        "Taniec Pustki",
+        "+12% prędkości ruchu · Zryw uwalnia raniącą falę próżni",
+        0xFF39D2C0
+    );
+
+    fun matches(evolutions: Collection<String>, pacts: Collection<String>): Boolean {
+        val hasA = evolutions.contains(partA) || pacts.contains(partA)
+        val hasB = evolutions.contains(partB) || pacts.contains(partB)
+        return hasA && hasB
+    }
+
+    companion object {
+        fun byTitle(title: String): SynergyDef? = entries.firstOrNull { it.title == title }
+    }
 }
 
 enum class MetaUpgrade(
@@ -517,7 +823,8 @@ data class UserProfile(
     val metaRanks: Map<String, Int> = emptyMap(),
     val introSeen: Boolean = false,
     val classMastery: Map<String, Int> = emptyMap(),
-    val bestiaryKills: Map<String, Int> = emptyMap()
+    val bestiaryKills: Map<String, Int> = emptyMap(),
+    val discoveredArtifacts: Set<String> = emptySet()
 ) {
     fun metaRank(u: MetaUpgrade): Int = (metaRanks[u.name] ?: 0).coerceIn(0, u.maxRank)
     fun masteryXp(pc: PlayerClass): Int = classMastery[pc.name] ?: 0
@@ -525,6 +832,7 @@ data class UserProfile(
     fun bestiaryCount(k: EnemyKind): Int = bestiaryKills[k.name] ?: 0
     fun bestiaryTier(k: EnemyKind): Int = k.bestiaryTierFor(bestiaryCount(k))
     fun bestiaryNextTarget(k: EnemyKind): Int = k.bestiaryNextTargetFor(bestiaryCount(k))
+    fun isArtifactDiscovered(a: Artifact): Boolean = a.name in discoveredArtifacts || a.title in discoveredArtifacts
 }
 
 data class DamageNumberHud(
@@ -647,9 +955,22 @@ data class HudSnapshot(
     val hdrActive: Boolean = false,
     val autoFireEnabled: Boolean = true,
     val frenzyActive: Boolean = false,
-    val altFireDescription: String = "",
-    val worldEventLabel: String = "",
-    val worldEventProgress: Float = 0f,
+    val className: String = "",
+    val classPassiveTitle: String = "",
+    val classPassiveDesc: String = "",
+    val altFireDesc: String = "",
+    val activeWeaponColorHex: Long = 0xFFE89B3C,
+    val dmgMultEffective: Float = 1f,
+    val shotsPerSecEffective: Float = 1f,
+    val moveSpeedEffective: Float = 9.8f,
+    val critChanceEffective: Float = 0f,
+    val critMultEffective: Float = 1.38f,
+    val pierceTotal: Int = 0,
+    val altCooldownSec: Float = 4f,
+    val bellCooldownEffectiveSec: Float = 13f,
+    val magnetRangeEffective: Float = 6.5f,
+    val estimatedDps: Float = 0f,
+    val nearSynergyHints: List<String> = emptyList(),
     val damageNumbers: List<DamageNumberHud> = emptyList(),
     val enemyMarkers: List<EnemyMarkerHud> = emptyList(),
     val radarBlips: List<RadarBlipHud> = emptyList()

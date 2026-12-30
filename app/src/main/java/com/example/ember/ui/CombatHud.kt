@@ -116,7 +116,8 @@ fun CombatHud(
     snap: HudSnapshot,
     input: GameInput,
     onToggleAutoFire: () -> Unit,
-    onPause: () -> Unit
+    onPause: () -> Unit,
+    onOpenBuild: () -> Unit = onPause
 ) {
     var stickKnob by remember { mutableStateOf(Offset.Zero) }
     var desktopActive by remember { mutableStateOf(false) }
@@ -752,6 +753,33 @@ fun CombatHud(
                             }
                         }
 
+                        // Live effective combat stats pill (DMG mult, estimated DPS, Crit, Synergies)
+                        Surface(
+                            color = HudObsidianDark.copy(alpha = 0.86f),
+                            shape = RoundedCornerShape(4.dp),
+                            border = BorderStroke(0.8.dp, HudIronBorder.copy(alpha = 0.9f))
+                        ) {
+                            val statsLine = buildString {
+                                append("OBR ${"%.2f".format(snap.dmgMultEffective)}×")
+                                append(" · DPS ${snap.estimatedDps.toInt()}")
+                                if (snap.critChanceEffective > 0.01f) {
+                                    append(" · KRYT ${(snap.critChanceEffective * 100).toInt()}%")
+                                }
+                                if (snap.activeSynergies.isNotEmpty()) {
+                                    append(" · ★${snap.activeSynergies.size}")
+                                }
+                            }
+                            Text(
+                                text = statsLine,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontSize = 8.8.sp,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = BoneText.copy(alpha = 0.88f),
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.5.dp)
+                            )
+                        }
+
                         // Compact Wave Contract Tracker
                         if (snap.contractText.isNotEmpty()) {
                             Surface(
@@ -799,6 +827,35 @@ fun CombatHud(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
+                        // 1-tap Active Build Summary trigger (min 48.dp touch target)
+                        Surface(
+                            onClick = onOpenBuild,
+                            color = HudObsidianDark,
+                            shape = RoundedCornerShape(4.dp),
+                            border = BorderStroke(
+                                1.dp,
+                                if (snap.activeSynergies.isNotEmpty()) ShieldCyan else HudIronBorder
+                            ),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("hud_build_button")
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 9.dp)
+                            ) {
+                                val modCount = snap.activeEvolutions.size + snap.activePacts.size + snap.activeArtifacts.size
+                                Text(
+                                    text = if (modCount > 0) "BUILD ($modCount)" else "BUILD",
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = if (snap.activeSynergies.isNotEmpty()) ShieldCyan else EmberGold
+                                )
+                            }
+                        }
+
                         // 1-tap optional Auto-Fire toggle plaque (min 48.dp touch target)
                         Surface(
                             onClick = onToggleAutoFire,

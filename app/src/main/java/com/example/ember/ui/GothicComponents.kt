@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -336,9 +337,15 @@ fun GothicSecondaryButton(
     ) {
         Text(
             text = text,
-            style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 1.6.sp),
+            style = MaterialTheme.typography.labelLarge.copy(
+                fontSize = 11.5.sp,
+                letterSpacing = 1.0.sp
+            ),
             color = if (enabled) BoneText else BoneText.copy(alpha = 0.35f),
-            modifier = Modifier.padding(horizontal = 12.dp)
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 8.dp)
         )
     }
 }

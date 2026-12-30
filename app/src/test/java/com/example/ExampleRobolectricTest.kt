@@ -46,4 +46,40 @@ class ExampleRobolectricTest {
         assertEquals(com.example.ember.model.DifficultyTier.ABYSSAL, imported.settings.difficulty)
         assertEquals(250, imported.ashShards)
     }
+
+    @Test
+    fun `profile store tracks discovered artifacts across runs and export`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val store = ProfileStore(context)
+        val initial = UserProfile()
+        val result = com.example.ember.model.RunResult(
+            timeSec = 95f,
+            previousBestSec = 0f,
+            isNewPb = true,
+            kills = 48,
+            elitesKilled = 3,
+            bossesKilled = 0,
+            maxStreak = 12,
+            waveReached = 4,
+            eliteSeed = 777L,
+            playerClass = PlayerClass.REAPER,
+            arena = com.example.ember.model.ArenaType.CATHEDRAL,
+            perfectDashes = 3,
+            parries = 2,
+            weaponUsed = WeaponDef.SAWED_REAPER.title,
+            artifactsCollected = listOf(
+                com.example.ember.model.Artifact.BASALT_HEART.title,
+                com.example.ember.model.Artifact.STORM_EYE.title
+            )
+        )
+        val updated = store.recordRun(initial, result)
+        assertTrue(updated.isArtifactDiscovered(com.example.ember.model.Artifact.BASALT_HEART))
+        assertTrue(updated.isArtifactDiscovered(com.example.ember.model.Artifact.STORM_EYE))
+        assertTrue(!updated.isArtifactDiscovered(com.example.ember.model.Artifact.BLOOD_CHALICE))
+
+        val exported = store.exportEmber1(updated)
+        val roundTripped = store.importEmber1(exported).getOrThrow()
+        assertTrue(roundTripped.isArtifactDiscovered(com.example.ember.model.Artifact.BASALT_HEART))
+        assertTrue(roundTripped.isArtifactDiscovered(com.example.ember.model.Artifact.STORM_EYE))
+    }
 }

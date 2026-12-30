@@ -113,6 +113,9 @@ class EmberRenderer(
     private val ripplesFlat = FloatArray(16)
     private val rippleColsFlat = FloatArray(12)
     private val decalsFlat = FloatArray(64)
+    private val dynLightPosFlat = FloatArray(12)
+    private val dynLightColFlat = FloatArray(12)
+    private val zeroDynLightFlat = FloatArray(12)
     private val projVecIn = FloatArray(4)
     private val projVecOut = FloatArray(4)
     private var projOutX = 0f
@@ -300,6 +303,7 @@ class EmberRenderer(
         if (sim.mode == GameMode.CODEX) {
             renderCodexScene(lightR, lightG, lightB, fogR, fogG, fogB)
         } else {
+            populateDynamicLights(isCathedral)
             renderArenaWorld(isCathedral, arc, lightR, lightG, lightB, fogR, fogG, fogB)
             renderEnemies(lightR, lightG, lightB, fogR, fogG, fogB)
             renderGemsAndProjectiles()
@@ -313,28 +317,38 @@ class EmberRenderer(
         val shakeScale = if (sim.settings.reducedShake) 0.22f else 1f
         val critScale = if (sim.settings.reducedShake) 0.42f else 1f
         val rawImpact = sim.weaponImpactIntensity.coerceIn(0f, 1.4f)
+        val rawFire = sim.weaponFirePulse.coerceIn(0f, 1.5f)
         val impactScaled = rawImpact * shakeScale
+        val fireScaled = rawFire * shakeScale
+        val fireCaScaled = sim.weaponFireAberration.coerceIn(0f, 1.25f) * shakeScale
+
+        // Weapon barrel muzzle UV in GL screen space (origin bottom-left)
+        val muzUvX = if (aspect >= 1f) 0.72f else 0.76f
+        val muzUvY = if (aspect >= 1f) 0.24f else 0.28f
 
         var impUvX = 0.5f
         var impUvY = 0.5f
         if (rawImpact > 0.01f && sim.mode == GameMode.PLAYING) {
             if (projectWorldToScreen(sim.weaponImpactX, sim.weaponImpactY, sim.weaponImpactZ)) {
-                impUvX = projOutX.coerceIn(0.12f, 0.88f)
-                impUvY = (1f - projOutY).coerceIn(0.12f, 0.88f)
+                impUvX = projOutX.coerceIn(0.10f, 0.90f)
+                impUvY = (1f - projOutY).coerceIn(0.10f, 0.90f)
             }
         }
 
-        // PASS 3: Dual-Kawase Bloom Pyramid (Karis-averaged HDR prefilter + Downsample -> 8-tap Tent Upsample)
+        // PASS 3: Enhanced Dual-Kawase Bloom Pyramid
+        // (9-tap Karis HDR prefilter -> 5-tap Downsample -> 8-tap Anamorphic Tent Upsample w/ Spectral Drift)
         val maxMips = if (currentAutoRes) minOf(4, maxBloomMips) else maxBloomMips
         val bloomMips = if (currentPreset.bloomPasses <= 0) 0 else (currentPreset.bloomPasses + 1).coerceIn(2, maxMips)
+        val fireBloomEnergy = (rawFire * 0.65f + rawImpact * 0.85f).coerceIn(0f, 1.4f)
         if (bloomMips > 0 && bloomDownFbos[0] != 0 && bloomUpFbos[0] != 0) {
             GLES30.glDisable(GLES30.GL_DEPTH_TEST)
             val down = progBloomDown!!
             down.use()
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
             GLES30.glUniform1i(down.loc("uTex"), 0)
-            GLES30.glUniform1f(down.loc("uThreshold"), max(0.74f, 1.12f - impactScaled * 0.28f))
-            GLES30.glUniform1f(down.loc("uKnee"), 0.48f)
+            GLES30.glUniform1f(down.loc("uThreshold"), max(0.68f, 1.10f - impactScaled * 0.24f))
+            GLES30.glUniform1f(down.loc("uKnee"), 0.52f)
+            GLES30.glUniform1f(down.loc("uFireBoost"), fireBloomEnergy)
 
             for (k in 0 until bloomMips) {
                 val srcTex = if (k == 0) sceneColorTex else bloomDownTexs[k - 1]
@@ -352,25 +366,31 @@ class EmberRenderer(
             up.use()
             GLES30.glUniform1i(up.loc("uLowTex"), 0)
             GLES30.glUniform1i(up.loc("uHighTex"), 1)
-            val scatter = (0.64f + impactScaled * 0.14f + sim.bloodEmber * 0.06f).coerceIn(0.55f, 0.86f)
-            GLES30.glUniform1f(up.loc("uScatter"), scatter)
+            val baseScatter = (0.66f + fireBloomEnergy * 0.14f + sim.bloodEmber * 0.06f).coerceIn(0.55f, 0.90f)
+            val anamorphic = (fireBloomEnergy * 0.72f + sim.shockwaveDistort * 0.35f).coerceIn(0f, 1.2f)
+            val baseDrift = ((rawImpact * 0.70f + rawFire * 0.45f) * shakeScale).coerceIn(0f, 1.0f)
 
             for (k in (bloomMips - 2) downTo 0) {
                 val lowTex = if (k == bloomMips - 2) bloomDownTexs[k + 1] else bloomUpTexs[k + 1]
                 val highTex = bloomDownTexs[k]
+                val depthFrac = k.toFloat() / max(1, bloomMips - 2).toFloat()
                 GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, bloomUpFbos[k])
                 GLES30.glViewport(0, 0, bloomMipW[k], bloomMipH[k])
                 GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
                 GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, lowTex)
                 GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
                 GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, highTex)
-                GLES30.glUniform2f(up.loc("uHalfPixel"), 0.75f / bloomMipW[k + 1], 0.75f / bloomMipH[k + 1])
+                GLES30.glUniform2f(up.loc("uHalfPixel"), 0.5f / bloomMipW[k + 1], 0.5f / bloomMipH[k + 1])
+                GLES30.glUniform1f(up.loc("uScatter"), (baseScatter + depthFrac * 0.06f).coerceIn(0.45f, 0.95f))
+                GLES30.glUniform1f(up.loc("uHighWeight"), 0.46f - depthFrac * 0.06f)
+                GLES30.glUniform1f(up.loc("uAnamorphic"), anamorphic * (0.45f + 0.55f * depthFrac))
+                GLES30.glUniform1f(up.loc("uChromaDrift"), baseDrift * (0.35f + 0.65f * depthFrac))
                 meshes?.fullscreenQuad?.draw()
             }
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         }
 
-        // PASS 4: Linear HDR Cosmic-Horror Chromatic Aberration & Weapon Impact Distortion Pass
+        // PASS 4: Linear HDR Dual-Origin Cosmic-Horror Chromatic Aberration & Shockwave Pass
         var finalSceneTex = sceneColorTex
         val caProg = progChromatic
         if (caProg != null && caFbo != 0) {
@@ -383,13 +403,23 @@ class EmberRenderer(
             GLES30.glUniform1i(caProg.loc("uScene"), 0)
             GLES30.glUniform2f(caProg.loc("uTexelSize"), 1f / renderW, 1f / renderH)
             GLES30.glUniform2f(caProg.loc("uImpactOrigin"), impUvX, impUvY)
+            GLES30.glUniform2f(caProg.loc("uMuzzleOrigin"), muzUvX, muzUvY)
             GLES30.glUniform3f(
                 caProg.loc("uImpactColor"),
                 sim.weaponImpactColorR,
                 sim.weaponImpactColorG,
                 sim.weaponImpactColorB
             )
+            GLES30.glUniform3f(
+                caProg.loc("uFireColor"),
+                sim.weaponFireColorR,
+                sim.weaponFireColorG,
+                sim.weaponFireColorB
+            )
             GLES30.glUniform1f(caProg.loc("uWeaponImpact"), impactScaled)
+            GLES30.glUniform1f(caProg.loc("uImpactAge"), sim.weaponImpactAge)
+            GLES30.glUniform1f(caProg.loc("uWeaponFire"), fireScaled)
+            GLES30.glUniform1f(caProg.loc("uFireAberration"), fireCaScaled)
             GLES30.glUniform1f(caProg.loc("uTime"), sim.menuOrbitTime)
             GLES30.glUniform1f(caProg.loc("uShockwave"), sim.shockwaveDistort * shakeScale)
             GLES30.glUniform1f(caProg.loc("uAberration"), sim.chromaticAberration * shakeScale)
@@ -401,7 +431,7 @@ class EmberRenderer(
             finalSceneTex = caTex
         }
 
-        // PASS 5: Final ACES Filmic Composite (Dual-Kawase Bloom + FXAA + Vignette + Gamma + Grayscale)
+        // PASS 5: Final ACES Filmic Composite (Dual-Kawase Bloom + Anamorphic Halo + FXAA + Vignette + Gamma)
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
         GLES30.glViewport(0, 0, screenW, screenH)
         GLES30.glDisable(GLES30.GL_DEPTH_TEST)
@@ -415,17 +445,25 @@ class EmberRenderer(
         GLES30.glUniform1i(comp.loc("uBloom"), 1)
         GLES30.glUniform2f(comp.loc("uTexelSize"), 1f / renderW, 1f / renderH)
         GLES30.glUniform2f(comp.loc("uImpactOrigin"), impUvX, impUvY)
+        GLES30.glUniform2f(comp.loc("uMuzzleOrigin"), muzUvX, muzUvY)
         GLES30.glUniform3f(
             comp.loc("uImpactColor"),
             sim.weaponImpactColorR,
             sim.weaponImpactColorG,
             sim.weaponImpactColorB
         )
+        GLES30.glUniform3f(
+            comp.loc("uFireColor"),
+            sim.weaponFireColorR,
+            sim.weaponFireColorG,
+            sim.weaponFireColorB
+        )
         GLES30.glUniform1f(
             comp.loc("uBloomStrength"),
-            if (bloomMips > 0) 0.44f + sim.bloodEmber * 0.14f + impactScaled * 0.22f else 0f
+            if (bloomMips > 0) 0.44f + sim.bloodEmber * 0.14f + impactScaled * 0.24f + fireScaled * 0.16f else 0f
         )
         GLES30.glUniform1f(comp.loc("uWeaponImpact"), impactScaled)
+        GLES30.glUniform1f(comp.loc("uWeaponFire"), fireScaled)
         GLES30.glUniform1f(comp.loc("uHdrEnabled"), if (sim.settings.hdrEnabled) 1f else 0f)
         GLES30.glUniform1f(comp.loc("uTime"), sim.menuOrbitTime)
         GLES30.glUniform1f(comp.loc("uCriticalHealth"), sim.criticalHealthIntensity * critScale)
@@ -719,6 +757,7 @@ class EmberRenderer(
         }
         GLES30.glUniform4fv(fl.loc("uDecals"), 16, decalsFlat, 0)
         GLES30.glUniform1fv(fl.loc("uDecalKinds"), 16, sim.decKind, 0)
+        uploadDynamicLights(fl, zero = false)
 
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex.basaltAlbedo)
@@ -747,6 +786,7 @@ class EmberRenderer(
         GLES30.glUniform3f(ar.loc("uLightColor"), lR, lG, lB)
         GLES30.glUniform3f(ar.loc("uFogColor"), fR, fG, fB)
         GLES30.glUniform1f(ar.loc("uTime"), sim.menuOrbitTime)
+        uploadDynamicLights(ar, zero = false)
 
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex.bronzeAlbedo)
@@ -940,6 +980,7 @@ class EmberRenderer(
         GLES30.glUniform3f(en.loc("uLightDir"), 0.42f, 0.85f, 0.32f)
         GLES30.glUniform3f(en.loc("uFogColor"), fR, fG, fB)
         GLES30.glUniform1f(en.loc("uTime"), sim.menuOrbitTime)
+        uploadDynamicLights(en, zero = false)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex.detailNormal)
         GLES30.glUniform1i(en.loc("uDetailNormal"), 0)
@@ -1197,6 +1238,77 @@ class EmberRenderer(
         GLES30.glDisable(GLES30.GL_BLEND)
     }
 
+    private fun populateDynamicLights(isCathedral: Boolean) {
+        // Light 0: Player muzzle / Ultimate flash light projecting ahead of camera
+        val fwdX = -sin(sim.camYaw) * cos(sim.camPitch)
+        val fwdY = sin(sim.camPitch)
+        val fwdZ = -cos(sim.camYaw) * cos(sim.camPitch)
+        val flashEnergy = max(sim.lastFlashStrength * 1.65f, sim.weaponFirePulse * 1.55f) +
+            (if (sim.ultActiveTimer > 0f) 0.85f else 0f)
+        dynLightPosFlat[0] = sim.camX + fwdX * 1.35f
+        dynLightPosFlat[1] = (sim.camY + fwdY * 1.35f).coerceAtLeast(0.6f)
+        dynLightPosFlat[2] = sim.camZ + fwdZ * 1.35f
+        dynLightPosFlat[3] = 8.5f + (if (sim.ultActiveTimer > 0f) 4.5f else 0f)
+        dynLightColFlat[0] = sim.lastFlashR * flashEnergy
+        dynLightColFlat[1] = sim.lastFlashG * flashEnergy
+        dynLightColFlat[2] = sim.lastFlashB * flashEnergy
+        dynLightColFlat[3] = if (flashEnergy > 0.02f) 1f else 0f
+
+        // Light 1: Weapon / Alt-Fire / Bell impact blast light in world space
+        val impE = sim.weaponImpactIntensity.coerceIn(0f, 1.5f) * 2.15f
+        dynLightPosFlat[4] = sim.weaponImpactX
+        dynLightPosFlat[5] = sim.weaponImpactY.coerceAtLeast(0.8f)
+        dynLightPosFlat[6] = sim.weaponImpactZ
+        dynLightPosFlat[7] = 10.5f + impE * 2.2f
+        dynLightColFlat[4] = sim.weaponImpactColorR * impE
+        dynLightColFlat[5] = sim.weaponImpactColorG * impE
+        dynLightColFlat[6] = sim.weaponImpactColorB * impE
+        dynLightColFlat[7] = if (impE > 0.02f) 1f else 0f
+
+        // Light 2: Active Shrine OR Boss aura OR central Cathedral brazier glow
+        val bossIdx = sim.activeBossSlot
+        if (sim.shrineActive) {
+            val pulse = 0.82f + 0.28f * sin(sim.menuOrbitTime * 4.2f)
+            dynLightPosFlat[8] = sim.shrineX
+            dynLightPosFlat[9] = 2.4f
+            dynLightPosFlat[10] = sim.shrineZ
+            dynLightPosFlat[11] = 12.0f
+            when (sim.shrineKind) {
+                0 -> { dynLightColFlat[8] = 1.65f * pulse; dynLightColFlat[9] = 1.05f * pulse; dynLightColFlat[10] = 0.25f * pulse }
+                1 -> { dynLightColFlat[8] = 1.85f * pulse; dynLightColFlat[9] = 0.26f * pulse; dynLightColFlat[10] = 0.34f * pulse }
+                else -> { dynLightColFlat[8] = 0.32f * pulse; dynLightColFlat[9] = 1.45f * pulse; dynLightColFlat[10] = 1.75f * pulse }
+            }
+            dynLightColFlat[11] = 1f
+        } else if (bossIdx in 0 until GameSimulation.MAX_ENEMIES && sim.eActive[bossIdx]) {
+            val rage = if (sim.eBossPhase[bossIdx] == 2) 1.35f else 1f
+            dynLightPosFlat[8] = sim.eX[bossIdx]
+            dynLightPosFlat[9] = sim.eY[bossIdx] + 1.5f
+            dynLightPosFlat[10] = sim.eZ[bossIdx]
+            dynLightPosFlat[11] = 14.0f
+            dynLightColFlat[8] = 1.85f * rage
+            dynLightColFlat[9] = if (sim.eBossPhase[bossIdx] == 2) 0.32f else 0.92f
+            dynLightColFlat[10] = 0.22f
+            dynLightColFlat[11] = 1f
+        } else {
+            val bellFlicker = (0.75f + 0.25f * sin(sim.menuOrbitTime * 3.1f)) * (if (isCathedral) 1.05f else 0.72f)
+            dynLightPosFlat[8] = 0f
+            dynLightPosFlat[9] = 6.5f
+            dynLightPosFlat[10] = 0f
+            dynLightPosFlat[11] = 16.0f
+            dynLightColFlat[8] = 0.95f * bellFlicker
+            dynLightColFlat[9] = 0.38f * bellFlicker
+            dynLightColFlat[10] = 0.14f * bellFlicker
+            dynLightColFlat[11] = 1f
+        }
+    }
+
+    private fun uploadDynamicLights(prog: GlProgram, zero: Boolean) {
+        val posSrc = if (zero) zeroDynLightFlat else dynLightPosFlat
+        val colSrc = if (zero) zeroDynLightFlat else dynLightColFlat
+        GLES30.glUniform4fv(prog.loc("uDynLightPos"), 3, posSrc, 0)
+        GLES30.glUniform4fv(prog.loc("uDynLightCol"), 3, colSrc, 0)
+    }
+
     private fun renderReactiveWeapon(aspect: Float) {
         val wp = progWeapon ?: return
         val lib = meshes ?: return
@@ -1207,19 +1319,31 @@ class EmberRenderer(
         val wx = if (isPortrait) 0.22f else 0.42f
         val wy = if (isPortrait) -0.32f else -0.35f
         val wz = if (isPortrait) -0.70f else -0.78f
-        val wScale = if (isPortrait) 0.46f else 0.46f
+        val wScale = 0.46f
         val yawDeg = if (isPortrait) 10f else -6f
+        val recoil = sim.weaponRecoil.coerceIn(0f, 1.4f)
+        val t = sim.menuOrbitTime
+        // Multi-axis figure-8 stride bob, vertical velocity pitch dip & recoil punch
+        val bobX = cos(sim.walkBobPhase) * 0.012f
+        val bobY = abs(sin(sim.walkBobPhase)) * 0.014f
+        val airPitchDeg = (sim.vy * 0.55f).coerceIn(-6f, 6f)
+        val rollDeg = -Math.toDegrees(sim.strafeTilt.toDouble()).toFloat() * 1.4f +
+            sin(t * 48f) * recoil * 1.6f
+        val kickBackZ = recoil * 0.095f
+        val climbDeg = recoil * 11.5f
+
         Matrix.perspectiveM(projM, 0, fov, aspect, 0.05f, 10f)
         wp.use()
         Matrix.setIdentityM(modelM, 0)
         Matrix.translateM(
             modelM, 0,
-            wx + sim.weaponSwayX * 0.7f,
-            wy + sim.weaponSwayY * 0.7f - sim.weaponRecoil * 0.025f,
-            wz + sim.weaponRecoil * 0.08f
+            wx + sim.weaponSwayX * 0.72f + bobX,
+            wy + sim.weaponSwayY * 0.72f + bobY - recoil * 0.026f,
+            wz + kickBackZ
         )
-        Matrix.rotateM(modelM, 0, sim.weaponRecoil * 9.5f, 1f, 0f, 0f)
+        Matrix.rotateM(modelM, 0, climbDeg + airPitchDeg, 1f, 0f, 0f)
         Matrix.rotateM(modelM, 0, yawDeg, 0f, 1f, 0f)
+        Matrix.rotateM(modelM, 0, rollDeg, 0f, 0f, 1f)
         Matrix.scaleM(modelM, 0, wScale, wScale, wScale)
         GLES30.glUniformMatrix4fv(wp.loc("uModel"), 1, false, modelM, 0)
         GLES30.glUniformMatrix4fv(wp.loc("uViewProj"), 1, false, projM, 0)
@@ -1228,14 +1352,16 @@ class EmberRenderer(
         GLES30.glUniform1f(wp.loc("uFlashStrength"), sim.lastFlashStrength)
         GLES30.glUniform1f(wp.loc("uBloodEmber"), sim.bloodEmber)
         GLES30.glUniform1f(wp.loc("uUltCharge"), sim.ultCharge)
+        GLES30.glUniform1f(wp.loc("uAltCharge"), sim.altFireCharge)
+        GLES30.glUniform1f(wp.loc("uRecoil"), recoil)
+        GLES30.glUniform1f(wp.loc("uOverdrive"), sim.runWeaponLevel.toFloat())
+        GLES30.glUniform1f(wp.loc("uTime"), t)
         val activeWep = sim.settings.effectiveWeapon()
         val cHex = activeWep.colorHex
-        GLES30.glUniform3f(
-            wp.loc("uClassColor"),
-            ((cHex shr 16) and 0xFF) / 255f,
-            ((cHex shr 8) and 0xFF) / 255f,
-            (cHex and 0xFF) / 255f
-        )
+        val cR = ((cHex shr 16) and 0xFF) / 255f
+        val cG = ((cHex shr 8) and 0xFF) / 255f
+        val cB = (cHex and 0xFF) / 255f
+        GLES30.glUniform3f(wp.loc("uClassColor"), cR, cG, cB)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex.bronzeAlbedo)
         GLES30.glUniform1i(wp.loc("uAlbedo"), 0)
@@ -1247,6 +1373,57 @@ class EmberRenderer(
             5 -> lib.weaponMortar.draw()
             6 -> lib.weaponBastion.draw()
             else -> lib.weapon.draw()
+        }
+
+        // Orbiting barrel rune ring & additive 3D muzzle flash cone
+        val em = progEmissive ?: return
+        em.use()
+        GLES30.glUniformMatrix4fv(em.loc("uViewProj"), 1, false, projM, 0)
+        GLES30.glUniform3f(em.loc("uCamPos"), 0f, 0f, 0f)
+
+        val ringZ = if (activeWep.id == 1) -0.62f else -0.46f
+        val ringSpin = t * (85f + sim.altFireCharge * 115f + sim.runWeaponLevel * 42f + recoil * 280f)
+        val ringScale = 0.88f + sim.runWeaponLevel * 0.08f + sim.altFireCharge * 0.08f
+        System.arraycopy(modelM, 0, mvpM, 0, 16)
+        Matrix.translateM(mvpM, 0, 0f, 0.025f, ringZ)
+        Matrix.rotateM(mvpM, 0, ringSpin, 0f, 0f, 1f)
+        Matrix.scaleM(mvpM, 0, ringScale, ringScale, ringScale)
+        GLES30.glUniformMatrix4fv(em.loc("uModel"), 1, false, mvpM, 0)
+        val ringBoost = 0.52f + sim.altFireCharge * 0.65f + (sim.runWeaponLevel - 1) * 0.28f + recoil * 0.85f
+        GLES30.glUniform4f(em.loc("uColor"), cR * ringBoost, cG * ringBoost, cB * ringBoost, 1f)
+        lib.weaponCoreRing.draw()
+
+        val flareStrength = max(sim.lastFlashStrength, sim.weaponFirePulse * 0.95f)
+        if (flareStrength > 0.08f) {
+            val muzzleZ = when (activeWep.id) {
+                1 -> -1.24f
+                2 -> -0.70f
+                3 -> -0.74f
+                5 -> -0.78f
+                6 -> -0.92f
+                else -> -0.84f
+            }
+            val flareScale = (0.45f + flareStrength * 0.62f).coerceIn(0.4f, 1.35f)
+            System.arraycopy(modelM, 0, mvpM, 0, 16)
+            Matrix.translateM(mvpM, 0, 0f, 0.03f, muzzleZ)
+            Matrix.rotateM(mvpM, 0, (t * 920f) % 360f, 0f, 0f, 1f)
+            Matrix.scaleM(mvpM, 0, flareScale, flareScale, flareScale * 1.15f)
+            GLES30.glEnable(GLES30.GL_BLEND)
+            GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE)
+            GLES30.glDepthMask(false)
+            GLES30.glDisable(GLES30.GL_CULL_FACE)
+            GLES30.glUniformMatrix4fv(em.loc("uModel"), 1, false, mvpM, 0)
+            GLES30.glUniform4f(
+                em.loc("uColor"),
+                sim.lastFlashR * flareStrength * 1.95f,
+                sim.lastFlashG * flareStrength * 1.95f,
+                sim.lastFlashB * flareStrength * 1.95f,
+                1f
+            )
+            lib.muzzleFlare.draw()
+            GLES30.glEnable(GLES30.GL_CULL_FACE)
+            GLES30.glDepthMask(true)
+            GLES30.glDisable(GLES30.GL_BLEND)
         }
     }
 
@@ -1270,6 +1447,7 @@ class EmberRenderer(
         GLES30.glUniform3f(ar.loc("uTint"), 0.35f, 0.32f, 0.38f)
         GLES30.glUniform3f(ar.loc("uEmissive"), 0.14f, 0.08f, 0.03f)
         GLES30.glUniform1f(ar.loc("uMetallic"), 0.65f)
+        uploadDynamicLights(ar, zero = true)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex.basaltAlbedo)
         GLES30.glUniform1i(ar.loc("uAlbedo"), 0)
@@ -1294,6 +1472,7 @@ class EmberRenderer(
         GLES30.glUniform3f(en.loc("uLightDir"), 0.5f, 0.9f, 0.6f)
         GLES30.glUniform3f(en.loc("uFogColor"), fR, fG, fB)
         GLES30.glUniform1f(en.loc("uTime"), sim.menuOrbitTime)
+        uploadDynamicLights(en, zero = true)
         GLES30.glUniform1f(en.loc("uPulsePhase"), 0f)
         GLES30.glUniform1f(en.loc("uHpRatio"), 0.72f)
         GLES30.glUniform1f(en.loc("uHitFlash"), 0f)

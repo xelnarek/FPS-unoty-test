@@ -204,10 +204,15 @@ fun EmberGameScreen() {
                 onPause = {
                     sim.mode = GameMode.PAUSED
                     audio.setPaused(true)
+                },
+                onOpenBuild = {
+                    sim.mode = GameMode.PAUSED
+                    audio.setPaused(true)
                 }
             )
 
             GameMode.PAUSED -> PauseOverlay(
+                snap = snap,
                 onResume = {
                     sim.mode = GameMode.PLAYING
                     audio.setPaused(false)

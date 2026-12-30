@@ -58,11 +58,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.ember.game.GameInput
+import com.example.ember.model.Artifact
 import com.example.ember.model.ChoiceKind
 import com.example.ember.model.DifficultyTier
 import com.example.ember.model.HudSnapshot
 import com.example.ember.model.PlayerClass
 import com.example.ember.model.RunResult
+import com.example.ember.model.SynergyDef
 import com.example.ember.model.UpgradeOption
 import com.example.ember.model.UserProfile
 import com.example.ember.model.WeaponDef
@@ -1160,60 +1162,357 @@ private fun GuideSection(title: String, accent: Color, body: String) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PauseOverlay(
+    snap: HudSnapshot = HudSnapshot(),
     onResume: () -> Unit,
     onRestart: () -> Unit,
     onMenu: () -> Unit
 ) {
-    Box(
+    val wepColor = Color(snap.activeWeaponColorHex)
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(AbyssVoid.copy(alpha = 0.74f)),
+            .background(AbyssVoid.copy(alpha = 0.80f))
+            .windowInsetsPadding(WindowInsets.safeDrawing),
         contentAlignment = Alignment.Center
     ) {
+        val isWide = maxWidth > maxHeight && maxWidth >= 560.dp
+
         GothicPanel(
             topAccent = BellAmethystBright,
             bottomAccent = EmberGold,
-            contentPadding = 20.dp,
+            contentPadding = if (isWide) 16.dp else 14.dp,
             modifier = Modifier
-                .padding(20.dp)
-                .widthIn(max = 360.dp)
+                .padding(horizontal = 14.dp, vertical = 10.dp)
+                .widthIn(max = if (isWide) 900.dp else 440.dp)
+                .heightIn(max = maxHeight - 16.dp)
                 .fillMaxWidth()
         ) {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+            if (isWide) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    // Left column: Pause header, Class & Weapon summary, and Actions
+                    Column(
+                        modifier = Modifier
+                            .width(248.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = stringResource(R.string.pause_title),
+                            style = MaterialTheme.typography.headlineMedium.copy(
+                                letterSpacing = 2.6.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = EmberGold
+                        )
+                        Text(
+                            text = "FALA ${snap.wave} · POZ. ${snap.level} · ${snap.kills} ZAB.",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = AshText
+                        )
+                        PauseIdentityCard(snap = snap, wepColor = wepColor)
+                        GothicDivider()
+                        GothicRitualButton(
+                            text = stringResource(R.string.pause_resume),
+                            tag = "resume_button",
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = onResume
+                        )
+                        GothicSecondaryButton(
+                            text = stringResource(R.string.pause_restart),
+                            accent = EmberCopper,
+                            tag = "pause_restart_button",
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = onRestart
+                        )
+                        GothicSecondaryButton(
+                            text = stringResource(R.string.pause_menu),
+                            accent = BellAmethystBright,
+                            tag = "pause_menu_button",
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = onMenu
+                        )
+                    }
+
+                    // Vertical divider
+                    Box(
+                        modifier = Modifier
+                            .width(1.dp)
+                            .fillMaxHeight()
+                            .background(AshBorder.copy(alpha = 0.55f))
+                    )
+
+                    // Right column: Live Combat Stats + Synergies + Hints + Evolutions/Pacts/Artifacts
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        ActiveBuildSummaryBody(snap = snap, wepColor = wepColor)
+                    }
+                }
+            } else {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = stringResource(R.string.pause_title),
+                        style = MaterialTheme.typography.displayMedium.copy(letterSpacing = 3.sp),
+                        color = EmberGold
+                    )
+                    Text(
+                        text = "FALA ${snap.wave} · POZ. ${snap.level} · ${snap.kills} ZABÓJSTW",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = AshText
+                    )
+                    PauseIdentityCard(snap = snap, wepColor = wepColor)
+                    ActiveBuildSummaryBody(snap = snap, wepColor = wepColor)
+                    GothicDivider()
+                    GothicRitualButton(
+                        text = stringResource(R.string.pause_resume),
+                        tag = "resume_button",
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = onResume
+                    )
+                    GothicSecondaryButton(
+                        text = stringResource(R.string.pause_restart),
+                        accent = EmberCopper,
+                        tag = "pause_restart_button",
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = onRestart
+                    )
+                    GothicSecondaryButton(
+                        text = stringResource(R.string.pause_menu),
+                        accent = BellAmethystBright,
+                        tag = "pause_menu_button",
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = onMenu
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PauseIdentityCard(snap: HudSnapshot, wepColor: Color) {
+    val overdriveRoman = when (snap.runWeaponLevel) {
+        1 -> "I"
+        2 -> "II"
+        3 -> "III"
+        else -> "IV"
+    }
+    Surface(
+        color = ObsidianGlass,
+        shape = RoundedCornerShape(6.dp),
+        border = BorderStroke(1.dp, wepColor.copy(alpha = 0.55f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(9.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = stringResource(R.string.pause_title),
-                    style = MaterialTheme.typography.displayMedium.copy(letterSpacing = 3.sp),
-                    color = EmberGold
+                    text = snap.className.ifEmpty { "Wędrowiec" }.uppercase(),
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    color = EmberGold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
-                GothicDivider()
-                GothicRitualButton(
-                    text = stringResource(R.string.pause_resume),
-                    tag = "resume_button",
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = onResume
+                Text(
+                    text = "PRZECIĄŻ. $overdriveRoman",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = wepColor
                 )
-                GothicSecondaryButton(
-                    text = stringResource(R.string.pause_restart),
-                    accent = EmberCopper,
-                    tag = "pause_restart_button",
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = onRestart
+            }
+            if (snap.classPassiveTitle.isNotEmpty()) {
+                Text(
+                    text = "PASYW: ${snap.classPassiveTitle} — ${snap.classPassiveDesc}",
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.5.sp, lineHeight = 14.sp),
+                    color = BoneText.copy(alpha = 0.85f)
                 )
-                GothicSecondaryButton(
-                    text = stringResource(R.string.pause_menu),
-                    accent = BellAmethystBright,
-                    tag = "pause_menu_button",
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = onMenu
+            }
+            if (snap.activeWeaponName.isNotEmpty()) {
+                Text(
+                    text = "BROŃ: ${snap.activeWeaponName.uppercase()} (${snap.altFireName})",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    color = wepColor
+                )
+            }
+            if (snap.altFireDesc.isNotEmpty()) {
+                Text(
+                    text = snap.altFireDesc,
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp, lineHeight = 13.5.sp),
+                    color = AshText
                 )
             }
         }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ActiveBuildSummaryBody(snap: HudSnapshot, wepColor: Color) {
+    Text(
+        text = "AKTYWNY BUILD I STATYSTYKI BOJOWE",
+        style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 1.4.sp, fontWeight = FontWeight.Bold),
+        color = EmberGold
+    )
+
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        BuildStatTile("SZAC. DPS", "${snap.estimatedDps.toInt()}", EmberGold)
+        BuildStatTile("MNOŻNIK OBR.", "${"%.2f".format(snap.dmgMultEffective)}×", ThreatCrimson)
+        BuildStatTile("SZYBKOŚĆ", "${"%.1f".format(snap.shotsPerSecEffective)}/s", wepColor)
+        BuildStatTile("KRYTYK", "${(snap.critChanceEffective * 100).toInt()}% (${"%.2f".format(snap.critMultEffective)}×)", EmberGold)
+        BuildStatTile("PRZEBICIE", "${snap.pierceTotal}", ShieldCyan)
+        BuildStatTile("PRĘDKOŚĆ", "${"%.1f".format(snap.moveSpeedEffective)} j/s", ShieldCyan)
+        BuildStatTile("ALT / DZWON", "${"%.1f".format(snap.altCooldownSec)}s / ${"%.1f".format(snap.bellCooldownEffectiveSec)}s", BellAmethystBright)
+        BuildStatTile("MAGNES", "${"%.1f".format(snap.magnetRangeEffective)} j.", BoneText)
+    }
+
+    // Awakened Synergies
+    Text(
+        text = "PRZEBUDZONE SYNERGIE (${snap.activeSynergies.size}/${SynergyDef.entries.size})",
+        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+        color = ShieldCyan
+    )
+    if (snap.activeSynergies.isEmpty()) {
+        Text(
+            text = "Połącz pasujące Ewolucje lub Pakty, aby przebudzić potężną Synergię.",
+            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+            color = AshText
+        )
+    } else {
+        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            snap.activeSynergies.forEach { title ->
+                val def = SynergyDef.byTitle(title)
+                val accent = if (def != null) Color(def.accentHex) else ShieldCyan
+                Surface(
+                    color = accent.copy(alpha = 0.12f),
+                    shape = RoundedCornerShape(5.dp),
+                    border = BorderStroke(1.dp, accent.copy(alpha = 0.65f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)) {
+                        Text(
+                            text = "★ ${title.uppercase()}" + if (def != null) " (${def.partA} + ${def.partB})" else "",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = accent
+                        )
+                        if (def != null) {
+                            Text(
+                                text = def.effectSummary,
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.5.sp),
+                                color = BoneText.copy(alpha = 0.90f)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Near-Synergy Recipe Hints
+    if (snap.nearSynergyHints.isNotEmpty()) {
+        Text(
+            text = "BLISKIE RECEPTURY",
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+            color = EmberCopper
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            snap.nearSynergyHints.forEach { hint ->
+                Text(
+                    text = "◈ $hint",
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.5.sp),
+                    color = EmberGold.copy(alpha = 0.88f)
+                )
+            }
+        }
+    }
+
+    // Active Evolutions, Pacts & Artifacts
+    if (snap.activeEvolutions.isNotEmpty() || snap.activePacts.isNotEmpty() || snap.activeArtifacts.isNotEmpty()) {
+        Text(
+            text = "EWOLUCJE, PAKTY I ARTEFAKTY",
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+            color = BoneText
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            snap.activeEvolutions.forEach { evo ->
+                BuildTagChip(text = evo, accent = ShieldCyan)
+            }
+            snap.activePacts.forEach { pact ->
+                BuildTagChip(text = pact, accent = ThreatCrimson)
+            }
+            snap.activeArtifacts.forEach { artTitle ->
+                val art = Artifact.entries.firstOrNull { it.title == artTitle }
+                val col = if (art != null) Color(art.accentHex) else EmberGold
+                BuildTagChip(text = "❖ $artTitle", accent = col)
+            }
+        }
+    }
+}
+
+@Composable
+private fun BuildStatTile(label: String, value: String, accent: Color) {
+    Surface(
+        color = ObsidianGlass,
+        shape = RoundedCornerShape(5.dp),
+        border = BorderStroke(0.8.dp, accent.copy(alpha = 0.42f))
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+            verticalArrangement = Arrangement.spacedBy(1.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, letterSpacing = 0.6.sp),
+                color = AshText
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold),
+                color = accent
+            )
+        }
+    }
+}
+
+@Composable
+private fun BuildTagChip(text: String, accent: Color) {
+    Surface(
+        color = accent.copy(alpha = 0.14f),
+        shape = RoundedCornerShape(4.dp),
+        border = BorderStroke(0.8.dp, accent.copy(alpha = 0.60f))
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
+            color = accent,
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+        )
     }
 }
 

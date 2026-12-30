@@ -2,7 +2,9 @@
     <string name="app_name">EMBER ABYSS</string>
     <string name="subtitle_tagline">Offline Arena Survival</string>
     <string name="menu_play">GRAJ</string>
-    <string name="menu_codex">KODEKS 3D</string>
+    <string name="menu_codex">KODEKS I LORE</string>
+    <string name="codex_title">KODEKS OTCHŁANI</string>
+    <string name="codex_subtitle">Archiwum Bytów, Reliktów i Zakazanej Wiedzy</string>
     <string name="menu_options">OPCJE</string>
     <string name="menu_class">KLASA</string>
     <string name="arena_open">Otwarta Otchłań</string>

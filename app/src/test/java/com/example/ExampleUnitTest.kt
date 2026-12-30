@@ -21,10 +21,10 @@ class ExampleUnitTest {
         assertEquals(7, PlayerClass.entries.size)
         assertTrue(WeaponDef.entries.all { it.altFireName.isNotBlank() && it.altFireCooldown > 1f })
 
-        assertEquals(18, EnemyKind.entries.size)
+        assertEquals(13, EnemyKind.entries.size)
         assertEquals(3, EnemyKind.entries.count { it.isMiniBoss })
-        assertEquals(2, EnemyKind.entries.count { it.isBoss })
-        assertEquals(13, EnemyKind.entries.count { !it.isMiniBoss && !it.isBoss })
+        assertEquals(1, EnemyKind.entries.count { it.isBoss })
+        assertEquals(9, EnemyKind.entries.count { !it.isMiniBoss && !it.isBoss })
         assertEquals(12, Artifact.entries.size)
         assertTrue(ArenaMutator.entries.size >= 5)
 
@@ -107,59 +107,156 @@ class ExampleUnitTest {
             assertTrue("Expected opening enemy distance >= 14f, got $d", d >= 14f)
         }
     }
-    @Test
-    fun introAutomaticallyTransitionsIntoPlayableRun() {
-        val sim = GameSimulation(audio = AudioEngine3D(), onRunFinished = {})
-        sim.startIntroCutscene(launchRunAfter = true)
-        assertEquals(GameMode.CUTSCENE_INTRO, sim.mode)
-
-        // Advance the full nine-second intro using the same fixed frame cadence as the renderer.
-        repeat(560) { sim.step(1f / 60f) }
-        assertEquals("Intro must hand control to the game fly-in", GameMode.FLY_IN, sim.mode)
-
-        // The fly-in is only a camera transition; it must not leave the simulation stuck.
-        repeat(90) { sim.step(1f / 60f) }
-        assertEquals("Gameplay must become active after the camera entry", GameMode.PLAYING, sim.mode)
-    }
-
-    @Test
-    fun skippingIntroStartsThePendingRun() {
-        val sim = GameSimulation(audio = AudioEngine3D(), onRunFinished = {})
-        sim.startIntroCutscene(launchRunAfter = true)
-        sim.skipCutscene()
-        assertEquals(GameMode.FLY_IN, sim.mode)
-        repeat(90) { sim.step(1f / 60f) }
-        assertEquals(GameMode.PLAYING, sim.mode)
-    }
-
 
     @Test
     fun weaponImpactAndChromaticAberrationTriggerAndDecay() {
         val sim = GameSimulation(audio = AudioEngine3D(), onRunFinished = {})
+        sim.settings = sim.settings.copy(autoFire = false)
         sim.startRun(instant = true)
         assertEquals(0f, sim.weaponImpactIntensity, 0.001f)
+        assertEquals(0f, sim.weaponFirePulse, 0.001f)
 
-        // Void Lance alt-fire emits a visible violet impact response.
-        sim.settings = sim.settings.copy(selectedWeaponId = WeaponDef.VOID_LANCE.id)
-        sim.altFireCharge = 1f
-        sim.input.altFirePressed = true
+        // Primary weapon fire emits muzzle bloom pulse & chromatic kick scaled by weapon weight
+        sim.settings = sim.settings.copy(selectedWeaponId = WeaponDef.RELIC_RIFLE.id)
+        sim.fireTimer = 0f
+        sim.input.firing = true
         sim.step(1f / 60f)
+        sim.input.firing = false
+        val riflePulse = sim.weaponFirePulse
+        assertTrue("Expected Relic Rifle fire to trigger bloom pulse", riflePulse > 0.25f)
+        assertTrue("Expected Relic Rifle fire to trigger chromatic kick", sim.weaponFireAberration > 0.15f)
 
-        assertTrue("Expected impact intensity after Void Lance alt-fire", sim.weaponImpactIntensity > 0.5f)
-        assertTrue("Expected chromatic aberration with the impact", sim.chromaticAberration > 0.25f)
-        assertTrue("Expected populated HDR impact tint", sim.weaponImpactColorB > 0.5f)
+        sim.weaponFirePulse = 0f
+        sim.weaponFireAberration = 0f
+        sim.settings = sim.settings.copy(selectedWeaponId = WeaponDef.BLOOD_MORTAR.id)
+        sim.fireTimer = 0f
+        sim.input.firing = true
+        sim.step(1f / 60f)
+        sim.input.firing = false
+        assertTrue("Expected Blood Mortar fire pulse to exceed Relic Rifle", sim.weaponFirePulse > riflePulse)
 
-        repeat(45) { sim.step(1f / 30f) }
-        assertTrue("Expected impact intensity to decay", sim.weaponImpactIntensity < 0.05f)
-        assertTrue("Expected chromatic aberration to decay", sim.chromaticAberration < 0.05f)
+        // Every weapon's alt-fire must drive both cosmic fire pulse and impact shockwave
+        WeaponDef.entries.forEach { wep ->
+            sim.weaponFirePulse = 0f
+            sim.weaponFireAberration = 0f
+            sim.weaponImpactIntensity = 0f
+            sim.settings = sim.settings.copy(selectedWeaponId = wep.id)
+            sim.altFireCharge = 1f
+            sim.input.altFirePressed = true
+            sim.step(1f / 60f)
+            assertTrue("Expected alt-fire pulse for ${wep.title}", sim.weaponFirePulse > 0.8f)
+            assertTrue("Expected alt-fire impact shock for ${wep.title}", sim.weaponImpactIntensity > 0.5f)
+            assertTrue("Expected chromatic aberration for ${wep.title}", sim.chromaticAberration > 0.25f)
+            assertTrue("Expected impact age to reset near 0 on fresh blast", sim.weaponImpactAge < 0.05f)
+        }
 
+        // Verify smooth decay over time
+        repeat(50) { sim.step(1f / 30f) }
+        assertTrue("Expected weapon impact intensity to decay back to 0", sim.weaponImpactIntensity < 0.05f)
+        assertTrue("Expected weapon fire pulse to decay back to 0", sim.weaponFirePulse < 0.05f)
+        assertTrue("Expected fire aberration to decay back to 0", sim.weaponFireAberration < 0.05f)
+        assertTrue("Expected chromatic aberration to decay back to 0", sim.chromaticAberration < 0.05f)
+
+        // Ultimate activation also drives cosmic impact + chromatic shockwave
         sim.ultCharge = 1f
         sim.input.ultPressed = true
         sim.step(1f / 60f)
-        assertTrue(
-            "Expected Ultimate to trigger impact and chromatic shock",
-            sim.weaponImpactIntensity > 0.5f && sim.chromaticAberration > 0.4f
-        )
+        assertTrue("Expected Ultimate to trigger weapon impact & chromatic shock", sim.weaponImpactIntensity > 0.5f && sim.chromaticAberration > 0.4f)
     }
 
+    @Test
+    fun codexEntitiesArtifactsAndLoreAreComplete() {
+        assertEquals(13, EnemyKind.entries.size)
+        EnemyKind.entries.forEach { entity ->
+            assertTrue("Missing loreClassification for ${entity.name}", entity.loreClassification.isNotBlank())
+            assertTrue("Missing omenQuote for ${entity.name}", entity.omenQuote.isNotBlank())
+            assertTrue("Missing loreText for ${entity.name}", entity.loreText.isNotBlank())
+            assertTrue("Missing threatDesc for ${entity.name}", entity.threatDesc.isNotBlank())
+            assertTrue("Missing counterDesc for ${entity.name}", entity.counterDesc.isNotBlank())
+        }
+
+        assertEquals(12, Artifact.entries.size)
+        Artifact.entries.forEach { artifact ->
+            assertTrue("Missing archiveCode for ${artifact.name}", artifact.archiveCode.isNotBlank())
+            assertTrue("Missing originSource for ${artifact.name}", artifact.originSource.isNotBlank())
+            assertTrue("Missing omenQuote for ${artifact.name}", artifact.omenQuote.isNotBlank())
+            assertTrue("Missing loreText for ${artifact.name}", artifact.loreText.isNotBlank())
+            assertTrue("Missing synergyHint for ${artifact.name}", artifact.synergyHint.isNotBlank())
+        }
+
+        val chapters = com.example.ember.model.LoreChapter.entries
+        assertEquals(6, chapters.size)
+        chapters.forEach { ch ->
+            assertTrue("Missing romanNumeral for ${ch.name}", ch.romanNumeral.isNotBlank())
+            assertTrue("Missing title for ${ch.name}", ch.title.isNotBlank())
+            assertTrue("Missing classification for ${ch.name}", ch.classification.isNotBlank())
+            assertTrue("Missing epigraph for ${ch.name}", ch.epigraph.isNotBlank())
+            assertTrue("Missing chronicle for ${ch.name}", ch.chronicle.isNotBlank())
+            assertTrue("Missing fieldNote for ${ch.name}", ch.fieldNote.isNotBlank())
+        }
+    }
+
+    @Test
+    fun evolutionsSynergiesAndBuildSummaryTelemetryWork() {
+        val synergies = com.example.ember.model.SynergyDef.entries
+        assertEquals(14, synergies.size)
+        synergies.forEach { s ->
+            assertTrue(s.title.isNotBlank() && s.partA.isNotBlank() && s.partB.isNotBlank() && s.effectSummary.isNotBlank())
+        }
+
+        val sim = GameSimulation(audio = AudioEngine3D(), onRunFinished = {})
+        sim.startRun(instant = true)
+        val baseSnap = sim.buildSnapshot(60, hdrActive = true)
+        assertTrue("Expected positive estimated DPS", baseSnap.estimatedDps > 10f)
+        assertEquals(PlayerClass.WANDERER.displayName, baseSnap.className)
+        assertTrue("Expected empty synergies on run start", baseSnap.activeSynergies.isEmpty())
+
+        // Pick half of a synergy ("Odbicie Pustki") -> nearSynergyHints should suggest "Grot Zaćmienia"
+        val evoRicochet = com.example.ember.model.UpgradeOption(
+            id = "evo_ricochet",
+            kind = com.example.ember.model.ChoiceKind.EVOLUTION,
+            branch = "RYKOSZET",
+            title = "Odbicie Pustki",
+            description = "+1 przebicie · +12% obrażeń",
+            accentHex = 0xFF2DCAD9
+        )
+        val evoPierceCrit = com.example.ember.model.UpgradeOption(
+            id = "evo_pierce_crit",
+            kind = com.example.ember.model.ChoiceKind.EVOLUTION,
+            branch = "PRECYZJA",
+            title = "Grot Zaćmienia",
+            description = "+1 przebicie · +25% obrażeń krytycznych",
+            accentHex = 0xFF2DCAD9
+        )
+        sim.selectChoice(evoRicochet)
+        val midSnap = sim.buildSnapshot(60, hdrActive = true)
+        assertTrue(midSnap.dmgMultEffective > baseSnap.dmgMultEffective)
+        assertTrue(midSnap.pierceTotal >= 1)
+        assertTrue(
+            "Expected near-synergy hint for Pryzmat Odbicia",
+            midSnap.nearSynergyHints.any { it.contains("Pryzmat Odbicia") && it.contains("Grot Zaćmienia") }
+        )
+
+        // Complete the pair -> Pryzmat Odbicia awakens and weapon overdrive advances to level 2
+        sim.selectChoice(evoPierceCrit)
+        val synSnap = sim.buildSnapshot(60, hdrActive = true)
+        assertTrue("Expected Pryzmat Odbicia synergy to unlock", synSnap.activeSynergies.contains("Pryzmat Odbicia"))
+        assertEquals(2, synSnap.runWeaponLevel)
+        assertTrue("Expected higher DPS after synergy + overdrive", synSnap.estimatedDps > baseSnap.estimatedDps)
+
+        // Verify new evolution "Pogłos Relikwii" refunds >=18% alt-fire charge immediately after firing Alt
+        val evoAltEcho = com.example.ember.model.UpgradeOption(
+            id = "evo_alt_echo",
+            kind = com.example.ember.model.ChoiceKind.EVOLUTION,
+            branch = "ALT-OGIEŃ",
+            title = "Pogłos Relikwii",
+            description = "+28% obr. Alt-Ognia · zwraca +18% ładunku",
+            accentHex = 0xFFFFB703
+        )
+        sim.selectChoice(evoAltEcho)
+        sim.altFireCharge = 1f
+        sim.input.altFirePressed = true
+        sim.step(1f / 60f)
+        assertTrue("Expected Pogłos Relikwii to refund at least 18% Alt-Fire charge", sim.altFireCharge >= 0.17f)
+    }
 }

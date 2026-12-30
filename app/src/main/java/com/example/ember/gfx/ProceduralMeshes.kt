@@ -96,6 +96,8 @@ class MeshLibrary {
     val weaponSunburst = ProceduralMeshes.fppWeaponSunburst()
     val weaponMortar = ProceduralMeshes.fppWeaponMortar()
     val weaponBastion = ProceduralMeshes.fppWeaponBastion()
+    val weaponCoreRing = ProceduralMeshes.fppWeaponCoreRing()
+    val muzzleFlare = ProceduralMeshes.fppMuzzleFlare()
     val gem = ProceduralMeshes.octahedron(0.32f, 0.56f)
     val sphere = ProceduralMeshes.sphere(1.0f, 12, 16)
     val lightShaft = ProceduralMeshes.coneOpen(topR = 1.1f, botR = 6.2f, height = 24f, seg = 18)
@@ -110,7 +112,7 @@ class MeshLibrary {
             sapper, mortar, riftweaver, harpooner, gatekeeper, archon,
             distantSpire, brazier, brazierFlame, pylon, shrine,
             weapon, weaponLancer, weaponReaper, weaponCantor,
-            weaponSunburst, weaponMortar, weaponBastion,
+            weaponSunburst, weaponMortar, weaponBastion, weaponCoreRing, muzzleFlare,
             gem, sphere, lightShaft, pedestal, fullscreenQuad
         ).forEach { it.release() }
     }
@@ -405,66 +407,84 @@ object ProceduralMeshes {
 
     fun fppWeapon(): MeshBuffer {
         val mb = MeshBuilder()
-        // Sculpted gothic relic rifle receiver, stepped top rail, vents & ornate barrel blades
-        mb.addBox(0f, 0f, 0.02f, 0.16f, 0.17f, 0.62f)
-        mb.addBox(0f, 0.11f, -0.06f, 0.11f, 0.055f, 0.68f)
-        mb.addBox(0f, 0.01f, -0.44f, 0.09f, 0.10f, 0.44f)
-        // Side armor shrouds + muzzle collar
-        mb.addBox(-0.10f, 0.01f, -0.08f, 0.04f, 0.12f, 0.48f)
-        mb.addBox(0.10f, 0.01f, -0.08f, 0.04f, 0.12f, 0.48f)
-        mb.addBox(0f, 0.02f, -0.62f, 0.15f, 0.13f, 0.08f)
-        // Twin swept bayonet/shroud spikes
-        mb.addTaperedSpike(-0.10f, 0.01f, -0.14f, -0.12f, -0.02f, -0.82f, 0.04f, 0.012f, 4)
-        mb.addTaperedSpike(0.10f, 0.01f, -0.14f, 0.12f, -0.02f, -0.82f, 0.04f, 0.012f, 4)
-        // Rear horned iron sight + sculpted grip
-        mb.addTaperedSpike(-0.06f, 0.13f, 0.16f, -0.09f, 0.21f, 0.20f, 0.025f, 0.008f, 4)
-        mb.addTaperedSpike(0.06f, 0.13f, 0.16f, 0.09f, 0.21f, 0.20f, 0.025f, 0.008f, 4)
-        mb.addBox(0f, -0.12f, 0.15f, 0.09f, 0.17f, 0.18f)
+        // Sculpted gothic relic rifle: stepped obsidian receiver, brass ribs, dual bayonets & rune chamber
+        mb.addBox(0f, 0f, 0.04f, 0.17f, 0.18f, 0.64f)
+        mb.addBox(0f, 0.115f, -0.08f, 0.105f, 0.055f, 0.72f)
+        mb.addBox(0f, 0.015f, -0.48f, 0.092f, 0.105f, 0.48f)
+        // Stepped barrel shroud ribs & heat vents
+        for (k in 0 until 4) {
+            val zOff = -0.20f - k * 0.12f
+            mb.addBox(0f, 0.025f, zOff, 0.145f, 0.135f, 0.045f)
+        }
+        // Flanked obsidian armor rails & muzzle crown
+        mb.addBox(-0.105f, 0.015f, -0.10f, 0.042f, 0.125f, 0.54f)
+        mb.addBox(0.105f, 0.015f, -0.10f, 0.042f, 0.125f, 0.54f)
+        mb.addBox(0f, 0.025f, -0.69f, 0.165f, 0.145f, 0.07f)
+        // Twin swept bayonet blades & under-barrel relic rod
+        mb.addTaperedSpike(-0.105f, 0.015f, -0.18f, -0.135f, -0.02f, -0.92f, 0.042f, 0.01f, 4)
+        mb.addTaperedSpike(0.105f, 0.015f, -0.18f, 0.135f, -0.02f, -0.92f, 0.042f, 0.01f, 4)
+        mb.addTaperedSpike(0f, -0.075f, -0.12f, 0f, -0.055f, -0.78f, 0.032f, 0.014f, 6)
+        // Rear horned iron sight, trigger guard & sculpted stock pommel
+        mb.addTaperedSpike(-0.065f, 0.135f, 0.16f, -0.098f, 0.23f, 0.21f, 0.026f, 0.007f, 4)
+        mb.addTaperedSpike(0.065f, 0.135f, 0.16f, 0.098f, 0.23f, 0.21f, 0.026f, 0.007f, 4)
+        mb.addBox(0f, -0.12f, 0.16f, 0.095f, 0.18f, 0.19f)
+        mb.addBox(0f, -0.02f, 0.34f, 0.12f, 0.13f, 0.16f)
         return mb.build()
     }
 
     fun fppWeaponLancer(): MeshBuffer {
         val mb = MeshBuilder()
-        // Elongated twin-rail void lance with central spine & floating focus collar
-        mb.addBox(0f, 0f, 0.06f, 0.15f, 0.16f, 0.62f)
-        mb.addBox(0f, 0.10f, -0.02f, 0.08f, 0.05f, 0.56f)
-        mb.addTaperedSpike(-0.085f, 0.02f, -0.08f, -0.06f, 0.02f, -1.14f, 0.045f, 0.01f, 4)
-        mb.addTaperedSpike(0.085f, 0.02f, -0.08f, 0.06f, 0.02f, -1.14f, 0.045f, 0.01f, 4)
-        mb.addBox(0f, 0.02f, -0.44f, 0.20f, 0.08f, 0.09f)
-        mb.addBox(0f, 0.02f, -0.78f, 0.16f, 0.06f, 0.07f)
-        mb.addTaperedSpike(-0.12f, 0.06f, 0.08f, -0.19f, 0.16f, 0.18f, 0.03f, 0.008f, 4)
-        mb.addTaperedSpike(0.12f, 0.06f, 0.08f, 0.19f, 0.16f, 0.18f, 0.03f, 0.008f, 4)
-        mb.addBox(0f, -0.10f, 0.15f, 0.08f, 0.16f, 0.18f)
+        // Elongated twin-rail void lance with accelerator fins & floating focus spires
+        mb.addBox(0f, 0f, 0.06f, 0.16f, 0.165f, 0.64f)
+        mb.addBox(0f, 0.105f, -0.04f, 0.075f, 0.05f, 0.62f)
+        mb.addTaperedSpike(-0.088f, 0.022f, -0.06f, -0.058f, 0.022f, -1.24f, 0.046f, 0.009f, 4)
+        mb.addTaperedSpike(0.088f, 0.022f, -0.06f, 0.058f, 0.022f, -1.24f, 0.046f, 0.009f, 4)
+        mb.addTaperedSpike(0f, -0.045f, -0.14f, 0f, -0.015f, -1.04f, 0.036f, 0.008f, 4)
+        // Magnetic accelerator collars along lance spine
+        for (k in 0 until 3) {
+            val zOff = -0.34f - k * 0.24f
+            val w = 0.22f - k * 0.028f
+            mb.addBox(0f, 0.022f, zOff, w, 0.095f, 0.065f)
+        }
+        mb.addTaperedSpike(-0.12f, 0.06f, 0.08f, -0.21f, 0.18f, 0.19f, 0.032f, 0.007f, 4)
+        mb.addTaperedSpike(0.12f, 0.06f, 0.08f, 0.21f, 0.18f, 0.19f, 0.032f, 0.007f, 4)
+        mb.addBox(0f, -0.105f, 0.15f, 0.085f, 0.165f, 0.18f)
         return mb.build()
     }
 
     fun fppWeaponReaper(): MeshBuffer {
         val mb = MeshBuilder()
-        // Brutalist wide twin-barrel sawed scattergun with flared shrouds & under-blades
-        mb.addBox(0f, 0.01f, 0.04f, 0.26f, 0.19f, 0.56f)
-        mb.addBox(-0.08f, 0.05f, -0.32f, 0.10f, 0.10f, 0.52f)
-        mb.addBox(0.08f, 0.05f, -0.32f, 0.10f, 0.10f, 0.52f)
-        mb.addBox(0f, 0.05f, -0.54f, 0.28f, 0.12f, 0.07f)
-        mb.addBox(0f, 0.13f, -0.06f, 0.12f, 0.04f, 0.48f)
-        mb.addTaperedSpike(-0.13f, -0.04f, -0.14f, -0.18f, -0.11f, -0.70f, 0.045f, 0.01f, 4)
-        mb.addTaperedSpike(0.13f, -0.04f, -0.14f, 0.18f, -0.11f, -0.70f, 0.045f, 0.01f, 4)
-        mb.addBox(0f, -0.11f, 0.14f, 0.10f, 0.16f, 0.18f)
+        // Brutalist wide twin-barrel sawed scattergun with flared shrouds, skull-breakers & under-scythes
+        mb.addBox(0f, 0.01f, 0.05f, 0.27f, 0.20f, 0.58f)
+        mb.addBox(-0.082f, 0.055f, -0.36f, 0.105f, 0.105f, 0.56f)
+        mb.addBox(0.082f, 0.055f, -0.36f, 0.105f, 0.105f, 0.56f)
+        mb.addBox(0f, 0.055f, -0.58f, 0.30f, 0.135f, 0.08f)
+        mb.addBox(0f, 0.055f, -0.30f, 0.28f, 0.12f, 0.06f)
+        mb.addBox(0f, 0.135f, -0.06f, 0.12f, 0.045f, 0.54f)
+        // Twin hooked reaper blades under barrels
+        mb.addTaperedSpike(-0.14f, -0.04f, -0.14f, -0.20f, -0.12f, -0.80f, 0.048f, 0.009f, 4)
+        mb.addTaperedSpike(0.14f, -0.04f, -0.14f, 0.20f, -0.12f, -0.80f, 0.048f, 0.009f, 4)
+        mb.addTaperedSpike(0f, 0.14f, -0.54f, 0f, 0.22f, -0.62f, 0.025f, 0.006f, 4)
+        mb.addBox(0f, -0.115f, 0.14f, 0.105f, 0.17f, 0.19f)
         return mb.build()
     }
 
     fun fppWeaponCantor(): MeshBuffer {
         val mb = MeshBuilder()
-        // Cathedral bell resonator cannon with flared bronze mouth & tuning-fork prongs
-        mb.addBox(0f, 0f, 0.06f, 0.18f, 0.18f, 0.54f)
-        mb.addBox(0f, 0.12f, -0.06f, 0.10f, 0.045f, 0.44f)
+        // Cathedral bell resonator cannon with flared bronze mouth, harmonic rings & tuning-fork prongs
+        mb.addBox(0f, 0f, 0.06f, 0.19f, 0.185f, 0.56f)
+        mb.addBox(0f, 0.125f, -0.06f, 0.105f, 0.048f, 0.48f)
         mb.addLathe(
-            floatArrayOf(0.05f, 0.11f, 0.15f, 0.19f, 0.17f),
-            floatArrayOf(-0.18f, -0.32f, -0.46f, -0.58f, -0.62f),
-            12
+            floatArrayOf(0.055f, 0.115f, 0.155f, 0.205f, 0.185f),
+            floatArrayOf(-0.16f, -0.32f, -0.48f, -0.62f, -0.66f),
+            14
         )
-        mb.addTaperedSpike(-0.15f, 0.07f, -0.08f, -0.21f, 0.18f, -0.78f, 0.035f, 0.012f, 4)
-        mb.addTaperedSpike(0.15f, 0.07f, -0.08f, 0.21f, 0.18f, -0.78f, 0.035f, 0.012f, 4)
-        mb.addBox(0f, -0.10f, 0.15f, 0.09f, 0.16f, 0.18f)
+        // Four cathedral tuning spires cradling the resonator mouth
+        mb.addTaperedSpike(-0.16f, 0.08f, -0.08f, -0.22f, 0.19f, -0.86f, 0.036f, 0.01f, 4)
+        mb.addTaperedSpike(0.16f, 0.08f, -0.08f, 0.22f, 0.19f, -0.86f, 0.036f, 0.01f, 4)
+        mb.addTaperedSpike(-0.14f, -0.07f, -0.12f, -0.19f, -0.14f, -0.78f, 0.030f, 0.009f, 4)
+        mb.addTaperedSpike(0.14f, -0.07f, -0.12f, 0.19f, -0.14f, -0.78f, 0.030f, 0.009f, 4)
+        mb.addBox(0f, -0.105f, 0.15f, 0.095f, 0.165f, 0.18f)
         return mb.build()
     }
 
@@ -820,46 +840,88 @@ object ProceduralMeshes {
 
     fun fppWeaponSunburst(): MeshBuffer {
         val mb = MeshBuilder()
-        // Sleek golden carbine with twin crescent shroud blades & star sight
-        mb.addBox(0f, 0.01f, 0.03f, 0.14f, 0.14f, 0.60f)
-        mb.addBox(0f, 0.11f, -0.08f, 0.07f, 0.04f, 0.58f)
-        mb.addBox(0f, 0.02f, -0.46f, 0.08f, 0.08f, 0.42f)
+        // Sleek golden carbine with twin crescent shroud blades, star sight & radial fins
+        mb.addBox(0f, 0.01f, 0.03f, 0.145f, 0.145f, 0.62f)
+        mb.addBox(0f, 0.115f, -0.08f, 0.075f, 0.042f, 0.60f)
+        mb.addBox(0f, 0.02f, -0.48f, 0.085f, 0.085f, 0.46f)
         for (side in -1..1 step 2) {
-            mb.addTaperedSpike(side * 0.09f, 0.04f, -0.06f, side * 0.16f, 0.10f, -0.68f, 0.035f, 0.01f, 4)
-            mb.addTaperedSpike(side * 0.09f, -0.02f, -0.10f, side * 0.13f, -0.07f, -0.56f, 0.03f, 0.01f, 4)
+            mb.addTaperedSpike(side * 0.092f, 0.045f, -0.06f, side * 0.175f, 0.115f, -0.74f, 0.036f, 0.009f, 4)
+            mb.addTaperedSpike(side * 0.092f, -0.02f, -0.10f, side * 0.145f, -0.075f, -0.62f, 0.032f, 0.009f, 4)
         }
-        mb.addTaperedSpike(0f, 0.14f, -0.35f, 0f, 0.22f, -0.39f, 0.025f, 0.005f, 4)
-        mb.addBox(0f, -0.10f, 0.15f, 0.08f, 0.15f, 0.16f)
+        mb.addBox(0f, 0.02f, -0.62f, 0.16f, 0.10f, 0.055f)
+        mb.addTaperedSpike(0f, 0.145f, -0.35f, 0f, 0.23f, -0.40f, 0.026f, 0.005f, 4)
+        mb.addBox(0f, -0.10f, 0.15f, 0.085f, 0.155f, 0.16f)
         return mb.build()
     }
 
     fun fppWeaponMortar(): MeshBuffer {
         val mb = MeshBuilder()
-        // Heavy sacrificial runic mortar cannon with spiked muzzle collar
-        mb.addBox(0f, 0f, 0.05f, 0.23f, 0.21f, 0.56f)
+        // Heavy sacrificial runic mortar cannon with spiked muzzle collar & side fuel cells
+        mb.addBox(0f, 0f, 0.05f, 0.24f, 0.22f, 0.58f)
+        mb.addBox(-0.14f, 0.01f, 0.02f, 0.06f, 0.14f, 0.40f)
+        mb.addBox(0.14f, 0.01f, 0.02f, 0.06f, 0.14f, 0.40f)
         mb.addLathe(
-            floatArrayOf(0.08f, 0.13f, 0.14f, 0.17f, 0.12f),
-            floatArrayOf(-0.16f, -0.34f, -0.52f, -0.64f, -0.66f),
-            10
+            floatArrayOf(0.085f, 0.135f, 0.145f, 0.18f, 0.125f),
+            floatArrayOf(-0.16f, -0.34f, -0.54f, -0.68f, -0.71f),
+            12
         )
-        for (i in 0 until 4) {
-            val a = (i / 4f) * (PI * 2.0).toFloat() + 0.4f
+        for (i in 0 until 6) {
+            val a = (i / 6f) * (PI * 2.0).toFloat() + 0.3f
             val ca = cos(a); val sa = sin(a)
-            mb.addTaperedSpike(ca * 0.15f, sa * 0.15f + 0.02f, -0.42f, ca * 0.22f, sa * 0.22f + 0.02f, -0.76f, 0.04f, 0.01f, 4)
+            mb.addTaperedSpike(ca * 0.155f, sa * 0.155f + 0.02f, -0.42f, ca * 0.23f, sa * 0.23f + 0.02f, -0.82f, 0.042f, 0.009f, 4)
         }
-        mb.addBox(0f, -0.12f, 0.15f, 0.11f, 0.17f, 0.18f)
+        mb.addBox(0f, -0.125f, 0.15f, 0.115f, 0.175f, 0.18f)
         return mb.build()
     }
 
     fun fppWeaponBastion(): MeshBuffer {
         val mb = MeshBuilder()
-        // Ornate warded bastion scepter-gun with shield plates & glowing focus crystal
-        mb.addBox(0f, 0f, 0.08f, 0.15f, 0.15f, 0.52f)
-        mb.addTaperedSpike(0f, 0.02f, -0.18f, 0f, 0.04f, -0.84f, 0.07f, 0.02f, 6)
-        mb.addBox(-0.14f, 0.03f, -0.36f, 0.045f, 0.18f, 0.34f)
-        mb.addBox(0.14f, 0.03f, -0.36f, 0.045f, 0.18f, 0.34f)
-        mb.addLathe(floatArrayOf(0.01f, 0.08f, 0.01f), floatArrayOf(0.12f, 0.02f, -0.08f), 4, cx = 0f, cy = 0.03f, cz = -0.58f)
-        mb.addBox(0f, -0.11f, 0.15f, 0.08f, 0.16f, 0.16f)
+        // Ornate warded bastion scepter-gun with twin shield plates, crown spire & focus crystal
+        mb.addBox(0f, 0f, 0.08f, 0.16f, 0.16f, 0.54f)
+        mb.addTaperedSpike(0f, 0.02f, -0.18f, 0f, 0.04f, -0.92f, 0.075f, 0.018f, 6)
+        mb.addBox(-0.145f, 0.03f, -0.38f, 0.048f, 0.20f, 0.38f)
+        mb.addBox(0.145f, 0.03f, -0.38f, 0.048f, 0.20f, 0.38f)
+        mb.addTaperedSpike(-0.145f, 0.12f, -0.54f, -0.17f, 0.16f, -0.78f, 0.03f, 0.008f, 4)
+        mb.addTaperedSpike(0.145f, 0.12f, -0.54f, 0.17f, 0.16f, -0.78f, 0.03f, 0.008f, 4)
+        mb.addLathe(floatArrayOf(0.01f, 0.085f, 0.01f), floatArrayOf(0.13f, 0.02f, -0.09f), 4, cx = 0f, cy = 0.03f, cz = -0.62f)
+        mb.addBox(0f, -0.11f, 0.15f, 0.085f, 0.165f, 0.16f)
+        return mb.build()
+    }
+
+    fun fppWeaponCoreRing(): MeshBuffer {
+        val mb = MeshBuilder()
+        // Floating octagonal rune ring + orbiting diamond shards around Z-axis (drawn around barrel)
+        val segs = 8
+        val r = 0.20f
+        for (i in 0 until segs) {
+            val a0 = (i.toFloat() / segs) * (PI * 2.0).toFloat()
+            val a1 = ((i + 1).toFloat() / segs) * (PI * 2.0).toFloat()
+            mb.addTaperedSpike(
+                cos(a0) * r, sin(a0) * r, 0f,
+                cos(a1) * r, sin(a1) * r, 0f,
+                0.016f, 0.016f, 4
+            )
+            if (i % 2 == 0) {
+                mb.addTaperedSpike(
+                    cos(a0) * (r + 0.015f), sin(a0) * (r + 0.015f), 0f,
+                    cos(a0) * (r + 0.075f), sin(a0) * (r + 0.075f), -0.04f,
+                    0.022f, 0.004f, 4
+                )
+            }
+        }
+        return mb.build()
+    }
+
+    fun fppMuzzleFlare(): MeshBuffer {
+        val mb = MeshBuilder()
+        // Multi-fin cosmic muzzle flash star-cone pointing -Z from origin
+        mb.addTaperedSpike(0f, 0f, 0.02f, 0f, 0f, -0.46f, 0.095f, 0.008f, 6)
+        for (i in 0 until 6) {
+            val a = (i.toFloat() / 6f) * (PI * 2.0).toFloat()
+            val ca = cos(a); val sa = sin(a)
+            val wingLen = if (i % 2 == 0) 0.28f else 0.19f
+            mb.addTaperedSpike(0f, 0f, 0f, ca * wingLen, sa * wingLen, -0.14f, 0.042f, 0.006f, 4)
+        }
         return mb.build()
     }
 

@@ -172,6 +172,8 @@ uniform vec4 uRipples[4];      // xy = pos, z = radius, w = strength
 uniform vec3 uRippleColors[4];
 uniform vec4 uDecals[16];      // xy = pos, z = radius, w = alpha
 uniform float uDecalKinds[16]; // 0 scorch, 1 elite ring, 2 ult seal
+uniform vec4 uDynLightPos[3];  // xyz = pos, w = radius
+uniform vec4 uDynLightCol[3];  // rgb = HDR color, w = intensity factor
 
 float sampleShadow(vec4 sc, float ndl) {
     if (uUseShadow == 0) return 1.0;
@@ -248,6 +250,26 @@ void main() {
     vec3 specular = uLightColor * spec * shadow * (1.15 + puddleWet * 0.65)
                   + envSky * fresnel * mix(1.35, 0.12, roughness);
     vec3 col = ambient + diffuse + specular;
+
+    // Real-time dynamic point lights (weapon muzzle flash, impact blasts, shrines/Archon)
+    for (int i = 0; i < 3; i++) {
+        if (uDynLightCol[i].w > 0.005) {
+            vec3 ld = uDynLightPos[i].xyz - vWorldPos;
+            float d2 = dot(ld, ld);
+            float rad = max(1.0, uDynLightPos[i].w);
+            float att = clamp(1.0 - d2 / (rad * rad), 0.0, 1.0);
+            att = att * att / (1.0 + d2 * 0.12);
+            if (att > 0.001) {
+                vec3 L2 = ld * inversesqrt(max(d2, 0.0001));
+                float ndl2 = max(dot(N, L2), 0.0);
+                vec3 H2 = normalize(L2 + V);
+                float ndh2 = max(dot(N, H2), 0.0001);
+                float spec2 = pow(ndh2, mix(96.0, 12.0, roughness * roughness)) * mix(1.85, 0.16, roughness);
+                vec3 lCol = uDynLightCol[i].rgb * att;
+                col += albedo * lCol * ndl2 * 1.45 + lCol * spec2 * (0.85 + puddleWet * 0.95);
+            }
+        }
+    }
 
     // Deep simmering molten-ember magma veins inside basalt cracks
     float emberPulse = 0.52 + 0.48 * sin(uTime * 1.9 + vWorldPos.x * 0.32 + vWorldPos.z * 0.28);
@@ -351,6 +373,8 @@ uniform vec3 uFogColor;
 uniform vec3 uTint;
 uniform vec3 uEmissive;
 uniform float uMetallic;
+uniform vec4 uDynLightPos[3];
+uniform vec4 uDynLightCol[3];
 
 void main() {
     vec3 N0 = normalize(vNormal);
@@ -376,6 +400,25 @@ void main() {
              + uLightColor * spec * (0.18 + uMetallic * 0.92)
              + rimCol * fresnel * 0.28
              + uEmissive;
+
+    // Dynamic muzzle flash & explosion lighting on gothic pillars, arches, and obelisks
+    for (int i = 0; i < 3; i++) {
+        if (uDynLightCol[i].w > 0.005) {
+            vec3 ld = uDynLightPos[i].xyz - vWorldPos;
+            float d2 = dot(ld, ld);
+            float rad = max(1.0, uDynLightPos[i].w);
+            float att = clamp(1.0 - d2 / (rad * rad), 0.0, 1.0);
+            att = att * att / (1.0 + d2 * 0.10);
+            if (att > 0.001) {
+                vec3 L2 = ld * inversesqrt(max(d2, 0.0001));
+                float ndl2 = max(dot(N, L2), 0.0);
+                vec3 H2 = normalize(L2 + V);
+                float spec2 = pow(max(dot(N, H2), 0.0001), mix(24.0, 72.0, uMetallic));
+                vec3 lCol = uDynLightCol[i].rgb * att;
+                col += baseCol * lCol * ndl2 * 1.15 + lCol * spec2 * (0.28 + uMetallic * 0.72);
+            }
+        }
+    }
 
     float fog = 1.0 - exp(-pow(max(dist * 0.022, 0.0001), 1.55));
     col = mix(col, uFogColor, clamp(fog, 0.0, 0.93));
@@ -483,6 +526,8 @@ uniform float uHitFlash;
 uniform float uDissolve;
 uniform float uTelegraph;
 uniform int uStatusFlags;
+uniform vec4 uDynLightPos[3];
+uniform vec4 uDynLightCol[3];
 
 float hash3(vec3 p) {
     p = fract(p * 0.3183099 + 0.1);
@@ -520,6 +565,25 @@ void main() {
     float rim = pow(max(1.0 - ndv, 0.0001), 2.25);
 
     vec3 col = uBaseColor * (0.16 + 0.88 * ndl) + vec3(1.05, 0.86, 0.72) * spec * 0.48 + uRimColor * rim * 1.48;
+
+    // Dynamic muzzle flash & impact point lighting on horror carapace
+    for (int i = 0; i < 3; i++) {
+        if (uDynLightCol[i].w > 0.005) {
+            vec3 ld = uDynLightPos[i].xyz - vWorldPos;
+            float d2 = dot(ld, ld);
+            float rad = max(1.0, uDynLightPos[i].w);
+            float att = clamp(1.0 - d2 / (rad * rad), 0.0, 1.0);
+            att = att * att / (1.0 + d2 * 0.14);
+            if (att > 0.001) {
+                vec3 L2 = ld * inversesqrt(max(d2, 0.0001));
+                float ndl2 = max(dot(N, L2), 0.0);
+                vec3 H2 = normalize(L2 + V);
+                float spec2 = pow(max(dot(N, H2), 0.0001), 36.0);
+                vec3 lCol = uDynLightCol[i].rgb * att;
+                col += uBaseColor * lCol * ndl2 * 1.25 + lCol * spec2 * 0.45 + lCol * rim * 0.25;
+            }
+        }
+    }
 
     // Glowing weakspot eye / core embers on upper torso/head facing forward
     float coreSpot = smoothstep(0.18, 0.78, vLocalPos.y) * smoothstep(0.08, 0.62, vLocalPos.z + 0.28);
@@ -595,38 +659,54 @@ uniform vec3 uFlashColor;
 uniform float uFlashStrength;
 uniform float uBloodEmber;
 uniform float uUltCharge;
+uniform float uAltCharge;
+uniform float uRecoil;
+uniform float uOverdrive;
+uniform float uTime;
 uniform vec3 uClassColor;
 
 void main() {
     vec3 N = normalize(vNormal);
     vec3 V = normalize(uCamPos - vWorldPos);
-    vec3 L = normalize(vec3(0.45, 0.85, 0.52));
+    vec3 L = normalize(vec3(0.42, 0.88, 0.46));
+    vec3 Lfill = normalize(vec3(-0.65, 0.25, 0.72));
     vec3 H = normalize(L + V);
     float ndl = max(dot(N, L), 0.0);
+    float ndlFill = max(dot(N, Lfill), 0.0);
     float ndv = clamp(dot(N, V), 0.04, 0.9999);
-    float rim = pow(max(1.0 - ndv, 0.0001), 2.5);
-    float spec = pow(max(dot(N, H), 0.0001), 56.0);
+    float rim = pow(max(1.0 - ndv, 0.0001), 2.35);
+    float spec = pow(max(dot(N, H), 0.0001), 62.0);
 
-    // Dark forged obsidian-steel + engraved aged bronze sheen (never blown-out yellow)
+    // Forged blackened obsidian-steel + engraved aged bronze sheen
     vec3 texLin = pow(max(texture(uAlbedo, vUv * 2.2).rgb, vec3(0.0001)), vec3(2.2));
-    vec3 steel = texLin * vec3(0.28, 0.22, 0.19) + vec3(0.035, 0.030, 0.038);
+    vec3 steel = texLin * vec3(0.26, 0.20, 0.18) + vec3(0.032, 0.028, 0.036);
 
-    vec3 col = steel * (0.24 + ndl * 1.10)
-             + vec3(0.95, 0.70, 0.42) * spec * 0.52
-             + vec3(0.75, 0.24, 0.12) * rim * 0.34;
+    vec3 col = steel * (0.22 + ndl * 1.15 + ndlFill * 0.35)
+             + vec3(0.98, 0.74, 0.44) * spec * 0.58
+             + vec3(0.68, 0.22, 0.12) * rim * 0.36;
 
-    // Reactive muzzle/bell light bounce (subtle metallic reflection, keeps silhouette crisp)
-    float flashClamp = min(uFlashStrength, 1.0);
-    col += uFlashColor * flashClamp * (0.18 + rim * 0.78);
+    // Reactive muzzle/bell light bounce strongly illuminating the barrel front
+    float flashClamp = min(uFlashStrength, 1.45);
+    float muzzleProximity = smoothstep(-0.08, -0.78, vLocalPos.z);
+    col += uFlashColor * flashClamp * (0.20 + rim * 0.92 + muzzleProximity * 0.78);
 
-    // Glowing Blood Ember veins along barrel edges
-    float barrelMask = smoothstep(-0.08, -0.55, vLocalPos.z);
-    col += vec3(1.55, 0.38, 0.08) * rim * (0.22 + uBloodEmber * 1.15) * (0.45 + 0.55 * barrelMask);
+    // Travelling arcane energy pulse along barrel conduits scaled by Overdrive tier & recoil
+    float odScale = clamp((uOverdrive - 1.0) / 3.0, 0.0, 1.0);
+    float barrelMask = smoothstep(-0.04, -0.68, vLocalPos.z);
+    float railMask = smoothstep(0.055, 0.13, abs(vLocalPos.x));
+    float conduitWave = 0.5 + 0.5 * sin(vLocalPos.z * 20.0 - uTime * (4.5 + odScale * 5.0));
+    float heatGlow = (0.18 + uBloodEmber * 1.10 + uRecoil * 0.65 + odScale * 0.55);
+    col += vec3(1.55, 0.38, 0.08) * rim * heatGlow * (0.35 + 0.65 * barrelMask);
+    col += uClassColor * conduitWave * barrelMask * (0.14 + odScale * 0.52 + uRecoil * 0.36);
+
+    // Alt-Fire readiness shimmer along side armor rails
+    float altReady = uAltCharge >= 0.99 ? (0.82 + 0.26 * sin(uTime * 6.5)) : uAltCharge * 0.28;
+    col += mix(uClassColor, vec3(0.32, 0.92, 1.15), 0.42) * railMask * altReady * (0.24 + 0.46 * rim);
 
     // Etched ULT rune glow pulsing along top spine & barrel tip
-    float runeReady = uUltCharge >= 0.99 ? 1.55 : uUltCharge * 0.72;
-    float spineMask = smoothstep(0.03, 0.11, vLocalPos.y) * smoothstep(0.08, -0.45, vLocalPos.z);
-    col += uClassColor * runeReady * (spineMask * 0.78 + rim * barrelMask * 0.48);
+    float runeReady = uUltCharge >= 0.99 ? (1.45 + 0.35 * sin(uTime * 8.0)) : uUltCharge * 0.68;
+    float spineMask = smoothstep(0.035, 0.115, vLocalPos.y) * smoothstep(0.10, -0.52, vLocalPos.z);
+    col += uClassColor * runeReady * (spineMask * 0.85 + rim * barrelMask * 0.52);
 
     fragColor = vec4(col, 1.0);
 }
@@ -714,7 +794,7 @@ void main() {
 }
 """
 
-    // Dual-Kawase Downsample + Karis-averaged soft HDR threshold on pass 0
+    // Dual-Kawase Downsample with 9-tap Karis-weighted soft HDR prefilter on pass 0
     const val BLOOM_DOWNSAMPLE_FS = """#version 300 es
 precision highp float;
 in vec2 vUv;
@@ -725,24 +805,27 @@ uniform vec2 uTexelSize;
 uniform float uIsFirstPass;
 uniform float uThreshold;
 uniform float uKnee;
+uniform float uFireBoost;
 
 vec3 safeHdr(vec3 c) {
     c = mix(c, vec3(0.0), bvec3(isnan(c.r) || isinf(c.r), isnan(c.g) || isinf(c.g), isnan(c.b) || isinf(c.b)));
-    return clamp(c, vec3(0.0), vec3(24.0));
+    return clamp(c, vec3(0.0), vec3(28.0));
 }
 
 vec3 prefilter(vec3 c) {
     float br = max(c.r, max(c.g, c.b));
-    float knee = max(0.05, uThreshold * uKnee);
-    float soft = clamp(br - uThreshold + knee, 0.0, 2.0 * knee);
+    float thr = max(0.45, uThreshold - uFireBoost * 0.22);
+    float knee = max(0.05, thr * uKnee);
+    float soft = clamp(br - thr + knee, 0.0, 2.0 * knee);
     soft = (soft * soft) / max(0.0001, 4.0 * knee);
-    float contrib = max(soft, br - uThreshold) / max(br, 0.0001);
-    return c * clamp(contrib, 0.0, 1.0);
+    float contrib = max(soft, br - thr) / max(br, 0.0001);
+    // Slight eldritch highlight boost on intense shots without blowing out midtones
+    return c * clamp(contrib, 0.0, 1.0) * (1.0 + uFireBoost * 0.20);
 }
 
 float karisWeight(vec3 c) {
     float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-    return 1.0 / (1.0 + l * 0.25);
+    return 1.0 / (1.0 + l * 0.28);
 }
 
 void main() {
@@ -754,26 +837,33 @@ void main() {
     vec3 br = safeHdr(texture(uTex, vUv + vec2( h.x, -h.y)).rgb);
 
     if (uIsFirstPass > 0.5) {
+        // 9-tap Karis-averaged Dual-Kawase prefilter to suppress fireflies on intense cosmic flashes
+        vec3 n = safeHdr(texture(uTex, vUv + vec2( 0.0,  h.y * 1.5)).rgb);
+        vec3 s = safeHdr(texture(uTex, vUv + vec2( 0.0, -h.y * 1.5)).rgb);
+        vec3 e = safeHdr(texture(uTex, vUv + vec2( h.x * 1.5, 0.0)).rgb);
+        vec3 w = safeHdr(texture(uTex, vUv + vec2(-h.x * 1.5, 0.0)).rgb);
+
         c  = prefilter(c);
-        tl = prefilter(tl);
-        tr = prefilter(tr);
-        bl = prefilter(bl);
-        br = prefilter(br);
-        float wc  = karisWeight(c)  * 4.0;
-        float wtl = karisWeight(tl);
-        float wtr = karisWeight(tr);
-        float wbl = karisWeight(bl);
-        float wbr = karisWeight(br);
-        vec3 res = (c * wc + tl * wtl + tr * wtr + bl * wbl + br * wbr) / max(0.0001, wc + wtl + wtr + wbl + wbr);
+        tl = prefilter(tl); tr = prefilter(tr); bl = prefilter(bl); br = prefilter(br);
+        n  = prefilter(n);  s  = prefilter(s);  e  = prefilter(e);  w  = prefilter(w);
+
+        float wc  = karisWeight(c) * 4.0;
+        float wd  = (karisWeight(tl) + karisWeight(tr) + karisWeight(bl) + karisWeight(br)) * 0.25;
+        vec3 diag = (tl * karisWeight(tl) + tr * karisWeight(tr) + bl * karisWeight(bl) + br * karisWeight(br)) / max(0.0001, wd * 4.0);
+        float wo  = (karisWeight(n) + karisWeight(s) + karisWeight(e) + karisWeight(w)) * 0.25;
+        vec3 orth = (n * karisWeight(n) + s * karisWeight(s) + e * karisWeight(e) + w * karisWeight(w)) / max(0.0001, wo * 4.0);
+
+        vec3 res = (c * wc + diag * 2.5 + orth * 1.5) / max(0.0001, wc + 4.0);
         fragColor = vec4(safeHdr(res), 1.0);
     } else {
+        // Pure Dual-Kawase 5-tap downsample across pyramid mips
         vec3 res = (c * 4.0 + tl + tr + bl + br) * 0.125;
         fragColor = vec4(safeHdr(res), 1.0);
     }
 }
 """
 
-    // Dual-Kawase 8-tap Tent Upsample + energy-conserving scatter combine
+    // Dual-Kawase 8-tap Tent Upsample with Anamorphic Cosmic Flare & Spectral Mip Drift
     const val BLOOM_UPSAMPLE_FS = """#version 300 es
 precision highp float;
 in vec2 vUv;
@@ -783,14 +873,19 @@ uniform sampler2D uLowTex;
 uniform sampler2D uHighTex;
 uniform vec2 uHalfPixel;
 uniform float uScatter;
+uniform float uHighWeight;
+uniform float uAnamorphic;
+uniform float uChromaDrift;
 
 vec3 safeHdr(vec3 c) {
     c = mix(c, vec3(0.0), bvec3(isnan(c.r) || isinf(c.r), isnan(c.g) || isinf(c.g), isnan(c.b) || isinf(c.b)));
-    return clamp(c, vec3(0.0), vec3(24.0));
+    return clamp(c, vec3(0.0), vec3(28.0));
 }
 
 void main() {
-    vec2 hp = uHalfPixel;
+    // Anamorphic horizontal stretch gently widens cosmic blasts into eerie cathedral lens flares
+    vec2 hp = vec2(uHalfPixel.x * (1.0 + clamp(uAnamorphic, 0.0, 1.25) * 0.72), uHalfPixel.y);
+
     vec3 up = vec3(0.0);
     up += safeHdr(texture(uLowTex, vUv + vec2(-hp.x * 2.0, 0.0)).rgb);
     up += safeHdr(texture(uLowTex, vUv + vec2( hp.x * 2.0, 0.0)).rgb);
@@ -802,13 +897,22 @@ void main() {
     up += safeHdr(texture(uLowTex, vUv + vec2( hp.x,  hp.y)).rgb) * 2.0;
     up *= (1.0 / 12.0);
 
+    // Subtle cosmic-horror spectral halo split inside outer Kawase pyramid levels
+    if (uChromaDrift > 0.001) {
+        vec2 cShift = vec2(hp.x * (0.9 + uChromaDrift * 2.2), 0.0);
+        float rEdge = safeHdr(texture(uLowTex, vUv + cShift).rgb).r;
+        float bEdge = safeHdr(texture(uLowTex, vUv - cShift).rgb).b;
+        up.r = mix(up.r, rEdge, clamp(uChromaDrift * 0.45, 0.0, 0.45));
+        up.b = mix(up.b, bEdge, clamp(uChromaDrift * 0.48, 0.0, 0.48));
+    }
+
     vec3 high = safeHdr(texture(uHighTex, vUv).rgb);
-    vec3 combined = high * 0.48 + up * clamp(uScatter, 0.2, 0.95);
+    vec3 combined = high * clamp(uHighWeight, 0.25, 0.72) + up * clamp(uScatter, 0.25, 0.98);
     fragColor = vec4(safeHdr(combined), 1.0);
 }
 """
 
-    // Dedicated Linear HDR Pass: Cosmic-Horror Weapon Impact Shockwave & 7-Tap Spectral Chromatic Aberration
+    // Dedicated Linear HDR Pass: Dual-Origin Cosmic-Horror Weapon Fire/Impact Shockwaves & 9-Tap Spectral Prism
     const val CHROMATIC_IMPACT_FS = """#version 300 es
 precision highp float;
 in vec2 vUv;
@@ -817,8 +921,13 @@ out vec4 fragColor;
 uniform sampler2D uScene;
 uniform vec2 uTexelSize;
 uniform vec2 uImpactOrigin;
+uniform vec2 uMuzzleOrigin;
 uniform vec3 uImpactColor;
+uniform vec3 uFireColor;
 uniform float uWeaponImpact;
+uniform float uImpactAge;
+uniform float uWeaponFire;
+uniform float uFireAberration;
 uniform float uTime;
 uniform float uShockwave;
 uniform float uAberration;
@@ -841,6 +950,7 @@ void main() {
     float dist = length(center);
     vec2 dir = dist > 0.0001 ? center / dist : vec2(0.0);
     float outerMask = smoothstep(0.14, 0.78, dist);
+    float crosshairGuard = smoothstep(0.055, 0.22, dist);
 
     // Double-beat systolic/diastolic heartbeat waveform (~1.15 Hz) during critical health
     float beatPhase = fract(uTime * 1.15);
@@ -849,55 +959,80 @@ void main() {
     float hb = b1 * b1 + 0.65 * b2 * b2;
     float critPulse = uCriticalHealth * (0.28 + 0.72 * hb);
 
-    // Weapon impact cosmic shock-ring radiating outward from 3D strike point
-    float impStr = clamp(uWeaponImpact, 0.0, 1.35);
-    float impProg = clamp(1.0 - min(uWeaponImpact, 1.0), 0.0, 1.0);
+    // 1. Projected 3D Weapon Impact Double-Harmonic Shockwave & Reality-Tear Swirl
+    float impStr = clamp(uWeaponImpact, 0.0, 1.40);
+    float impProg = clamp(uImpactAge * 2.35, 0.0, 1.0);
     vec2 impDelta = vUv - uImpactOrigin;
     float impDist = length(impDelta);
     vec2 impDir = impDist > 0.0001 ? impDelta / impDist : dir;
-    float shockRadius = mix(0.05, 0.72, impProg);
-    float shockBand = exp(-pow((impDist - shockRadius) * 11.0, 2.0)) * impStr;
-    float shockRipple = shockBand * 0.020 * sin((impDist - shockRadius) * 34.0) * smoothstep(0.02, 0.14, impDist);
+    float impAngle = atan(impDelta.y, impDelta.x);
+    float voidSerrate = 1.0 + 0.16 * sin(impAngle * 7.0 + uTime * 13.0) * smoothstep(0.25, 0.9, impStr);
 
-    // Global shockwave + critical heartbeat barrel warp + peripheral wobble
+    float shockRadius = mix(0.04, 0.78, impProg) * voidSerrate;
+    float shockBand = exp(-pow((impDist - shockRadius) * 10.5, 2.0)) * impStr;
+    float echoRadius = mix(0.02, 0.56, max(0.0, impProg - 0.10)) * (2.0 - voidSerrate * 0.98);
+    float echoBand = exp(-pow((impDist - echoRadius) * 14.0, 2.0)) * impStr * 0.55;
+    float totalRing = shockBand + echoBand;
+    float shockRipple = (shockBand * 0.021 * sin((impDist - shockRadius) * 32.0)
+                       - echoBand * 0.011 * sin((impDist - echoRadius) * 42.0))
+                       * smoothstep(0.015, 0.12, impDist);
+
+    // 2. Cosmic-Horror Weapon Fire Muzzle Blast Pulse (emanates from bottom-right barrel)
+    float fireStr = clamp(uWeaponFire, 0.0, 1.50);
+    vec2 muzDelta = vUv - uMuzzleOrigin;
+    float muzDist = length(muzDelta);
+    vec2 muzDir = muzDist > 0.0001 ? muzDelta / muzDist : dir;
+    float muzBlast = exp(-muzDist * 3.1) * fireStr;
+    float muzRipple = muzBlast * 0.0075 * sin(muzDist * 28.0 - uTime * 36.0) * crosshairGuard;
+
+    // 3. Global shockwave + critical heartbeat barrel warp + subtle eldritch edge swirl
     float waveOffset = uShockwave * 0.016 * sin(dist * 26.0 - (1.0 - uShockwave) * 14.0) * (1.0 - dist);
-    float barrelWarp = (critPulse * 0.030 + uDamageDistort * 0.046) * dist * dist;
+    float barrelWarp = (critPulse * 0.030 + uDamageDistort * 0.046 + fireStr * 0.007) * dist * dist;
     float critRipple = critPulse * 0.005 * sin(dist * 18.0 - uTime * 9.0) * outerMask;
 
-    // Edge-weighted horizontal signal-tear distortion during heavy damage hits or violent impacts
-    float sliceId = floor(vUv.y * 30.0 + uTime * 3.0);
-    float sliceNoise = hash1(sliceId + floor(uTime * 22.0) * 17.3) - 0.5;
-    float sliceMask = step(0.64, hash1(sliceId * 3.17 + floor(uTime * 18.0) * 9.1));
-    float tearAmt = uDamageDistort * uDamageDistort * 0.030 + shockBand * 0.012;
+    // Edge-weighted horizontal void-tear distortion during heavy damage, detonations, or heavy gun blasts
+    float sliceId = floor(vUv.y * 34.0 + uTime * 3.2);
+    float sliceNoise = hash1(sliceId + floor(uTime * 24.0) * 17.3) - 0.5;
+    float sliceMask = step(0.62, hash1(sliceId * 3.17 + floor(uTime * 19.0) * 9.1));
+    float tearAmt = uDamageDistort * uDamageDistort * 0.030 + shockBand * 0.013 + fireStr * 0.0042;
     float tearX = sliceNoise * sliceMask * tearAmt * outerMask;
 
     vec2 uv = clamp(
-        vUv + dir * (waveOffset + barrelWarp + critRipple) + impDir * shockRipple + vec2(tearX, 0.0),
+        vUv + dir * (waveOffset + barrelWarp + critRipple)
+            + impDir * shockRipple
+            + muzDir * muzRipple
+            + vec2(tearX, 0.0),
         0.001,
         0.999
     );
 
-    // Dynamic spectral chromatic aberration (crosshair crisp in calm moments; heavy prism dispersion on impacts/crits/damage)
-    float caLens = (uAberration * 0.0068 + uDamageDistort * 0.0140 + critPulse * 0.0092 + uSpeedPulse * 0.0028 + uPerfectDash * 0.0032)
-                 * (0.35 + 1.15 * dist) * dist;
-    float caImpact = impStr * (0.0042 * dist + 0.0175 * shockBand);
-    vec2 caVec = dir * caLens + impDir * caImpact + vec2(tearX * 4.2, 0.0);
+    // 4. Dual-Origin Spectral Chromatic Aberration (center reticle stays sharp when not firing/hit)
+    float caLens = (uAberration * 0.0072 + uDamageDistort * 0.0145 + critPulse * 0.0094
+                  + uSpeedPulse * 0.0030 + uPerfectDash * 0.0032 + uFireAberration * 0.0056)
+                 * (0.28 + 1.22 * dist) * dist;
+    float caImpact = impStr * (0.0045 * dist + 0.0185 * totalRing);
+    float caMuzzle = uFireAberration * (0.0038 * crosshairGuard + 0.0115 * muzBlast);
+    vec2 caVec = dir * caLens + impDir * caImpact + muzDir * caMuzzle + vec2(tearX * 4.5, 0.0);
     float caMag = length(caVec);
 
     vec3 col;
-    if (caMag > 0.0018) {
-        // 7-tap cosmic spectral prism (Crimson -> Gold -> Emerald -> Cyan -> Violet edge)
-        vec3 s0 = safeHdr(texture(uScene, clamp(uv + caVec * 1.45, 0.001, 0.999)).rgb);
-        vec3 s1 = safeHdr(texture(uScene, clamp(uv + caVec * 0.95, 0.001, 0.999)).rgb);
-        vec3 s2 = safeHdr(texture(uScene, clamp(uv + caVec * 0.45, 0.001, 0.999)).rgb);
-        vec3 s3 = safeHdr(texture(uScene, uv).rgb);
-        vec3 s4 = safeHdr(texture(uScene, clamp(uv - caVec * 0.45, 0.001, 0.999)).rgb);
-        vec3 s5 = safeHdr(texture(uScene, clamp(uv - caVec * 0.95, 0.001, 0.999)).rgb);
-        vec3 s6 = safeHdr(texture(uScene, clamp(uv - caVec * 1.45, 0.001, 0.999)).rgb);
-        col.r = s0.r * 0.44 + s1.r * 0.34 + s2.r * 0.14 + s6.r * 0.08;
-        col.g = s2.g * 0.18 + s3.g * 0.64 + s4.g * 0.18;
-        col.b = s6.b * 0.44 + s5.b * 0.34 + s4.b * 0.14 + s0.b * 0.08;
-    } else if (caMag > 0.00025) {
+    if (caMag > 0.0022) {
+        // 9-tap cosmic spectral prism (Crimson -> Amber -> Gold -> Emerald -> Cyan -> Violet)
+        vec3 s0 = safeHdr(texture(uScene, clamp(uv + caVec * 1.65, 0.001, 0.999)).rgb);
+        vec3 s1 = safeHdr(texture(uScene, clamp(uv + caVec * 1.24, 0.001, 0.999)).rgb);
+        vec3 s2 = safeHdr(texture(uScene, clamp(uv + caVec * 0.82, 0.001, 0.999)).rgb);
+        vec3 s3 = safeHdr(texture(uScene, clamp(uv + caVec * 0.41, 0.001, 0.999)).rgb);
+        vec3 s4 = safeHdr(texture(uScene, uv).rgb);
+        vec3 s5 = safeHdr(texture(uScene, clamp(uv - caVec * 0.41, 0.001, 0.999)).rgb);
+        vec3 s6 = safeHdr(texture(uScene, clamp(uv - caVec * 0.82, 0.001, 0.999)).rgb);
+        vec3 s7 = safeHdr(texture(uScene, clamp(uv - caVec * 1.24, 0.001, 0.999)).rgb);
+        vec3 s8 = safeHdr(texture(uScene, clamp(uv - caVec * 1.65, 0.001, 0.999)).rgb);
+
+        col.r = s0.r * 0.30 + s1.r * 0.30 + s2.r * 0.22 + s3.r * 0.10 + s8.r * 0.08;
+        col.g = s2.g * 0.10 + s3.g * 0.22 + s4.g * 0.36 + s5.g * 0.22 + s6.g * 0.10;
+        col.b = s8.b * 0.30 + s7.b * 0.30 + s6.b * 0.22 + s5.b * 0.10 + s0.b * 0.08;
+    } else if (caMag > 0.00022) {
+        // 3-tap crisp RGB lens fringe for subtle rapid fire / motion
         col.r = safeHdr(texture(uScene, clamp(uv + caVec, 0.001, 0.999)).rgb).r;
         col.g = safeHdr(texture(uScene, uv).rgb).g;
         col.b = safeHdr(texture(uScene, clamp(uv - caVec, 0.001, 0.999)).rgb).b;
@@ -905,18 +1040,22 @@ void main() {
         col = safeHdr(texture(uScene, uv).rgb);
     }
 
-    // Subtle cosmic-horror prismatic rim sheen along expanding weapon impact shockwave
-    if (shockBand > 0.02) {
+    // 5. Eldritch prismatic rim sheen along impact shockwaves & muzzle flash halo
+    if (totalRing > 0.02) {
         float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
-        vec3 eldritchTint = mix(uImpactColor, vec3(0.85, 0.18, 1.15), 0.35);
-        col += eldritchTint * shockBand * (0.14 + 0.18 * clamp(lum, 0.0, 1.0));
+        vec3 eldritchTint = mix(uImpactColor, vec3(0.88, 0.18, 1.22), 0.36);
+        col += eldritchTint * totalRing * (0.14 + 0.18 * clamp(lum, 0.0, 1.0));
+    }
+    if (muzBlast > 0.03) {
+        vec3 fireTint = mix(uFireColor, vec3(1.1, 0.24, 0.85), 0.22);
+        col += fireTint * muzBlast * 0.085;
     }
 
     fragColor = vec4(safeHdr(col), 1.0);
 }
 """
 
-    // Final Pass: Dual-Kawase Bloom Composite + FXAA + ACES Filmic Tone Mapping + Vignette + Gamma
+    // Final Pass: Dual-Kawase Bloom + Anamorphic Halo Composite + FXAA + ACES Filmic Tone Mapping + Vignette + Gamma
     const val COMPOSITE_ACES_FS = """#version 300 es
 precision highp float;
 in vec2 vUv;
@@ -926,9 +1065,12 @@ uniform sampler2D uScene;
 uniform sampler2D uBloom;
 uniform vec2 uTexelSize;
 uniform vec2 uImpactOrigin;
+uniform vec2 uMuzzleOrigin;
 uniform vec3 uImpactColor;
+uniform vec3 uFireColor;
 uniform float uBloomStrength;
 uniform float uWeaponImpact;
+uniform float uWeaponFire;
 uniform float uHdrEnabled;
 uniform float uTime;
 uniform float uCriticalHealth;
@@ -981,29 +1123,43 @@ void main() {
 
     vec3 col = sampleSceneFxaa(vUv);
 
-    // Dual-Kawase bloom with spectral impact halo shift on cosmic-horror crits & blasts
+    // Dual-Kawase bloom with spectral weapon-fire/impact halo shift & horizontal anamorphic streak
+    float impStr = clamp(uWeaponImpact, 0.0, 1.40);
+    float fireStr = clamp(uWeaponFire, 0.0, 1.50);
     if (uBloomStrength > 0.001) {
         vec2 impDelta = vUv - uImpactOrigin;
         float impDist = length(impDelta);
         vec2 impDir = impDist > 0.0001 ? impDelta / impDist : (dist > 0.0001 ? center / dist : vec2(0.0));
-        float bloomShift = clamp(uWeaponImpact, 0.0, 1.35) * 0.0065 * (0.3 + impDist);
+        vec2 muzDelta = vUv - uMuzzleOrigin;
+        float muzDist = length(muzDelta);
+        vec2 muzDir = muzDist > 0.0001 ? muzDelta / muzDist : impDir;
+
+        float bloomShift = impStr * 0.0072 * (0.35 + impDist) + fireStr * 0.0038 * (0.25 + exp(-muzDist * 2.5));
+        vec2 shiftVec = impDir * (bloomShift * 0.72) + muzDir * (fireStr * 0.0028);
+
         vec3 bloom;
-        if (bloomShift > 0.0004) {
-            bloom.r = texture(uBloom, clamp(vUv + impDir * bloomShift, 0.001, 0.999)).r;
+        if (length(shiftVec) > 0.00035) {
+            bloom.r = texture(uBloom, clamp(vUv + shiftVec, 0.001, 0.999)).r;
             bloom.g = texture(uBloom, vUv).g;
-            bloom.b = texture(uBloom, clamp(vUv - impDir * bloomShift, 0.001, 0.999)).b;
-            bloom += uImpactColor * clamp(uWeaponImpact, 0.0, 1.0) * 0.06 * exp(-impDist * 4.5);
+            bloom.b = texture(uBloom, clamp(vUv - shiftVec, 0.001, 0.999)).b;
         } else {
             bloom = texture(uBloom, vUv).rgb;
         }
+
+        // Subtle horizontal cosmic anamorphic flare across high-intensity strikes & shots
+        float streakImp = impStr * exp(-abs(impDelta.y) * 19.0) * exp(-abs(impDelta.x) * 2.4);
+        float streakMuz = fireStr * exp(-abs(muzDelta.y) * 24.0) * exp(-abs(muzDelta.x) * 3.1);
+        bloom += uImpactColor * (impStr * 0.065 * exp(-impDist * 4.2) + streakImp * 0.14);
+        bloom += uFireColor * (fireStr * 0.045 * exp(-muzDist * 4.8) + streakMuz * 0.09);
+
         col += bloom * uBloomStrength;
     }
 
     // Moody dark-fantasy exposure before single ACES + sRGB encode
     if (uHdrEnabled > 0.5) {
-        col = acesFilm(col * 0.94);
+        col = acesFilm(col * 0.95);
     } else {
-        col = clamp((col * 0.92) / (col * 0.92 + vec3(1.0)), 0.0, 1.0);
+        col = clamp((col * 0.93) / (col * 0.93 + vec3(1.0)), 0.0, 1.0);
     }
 
     // Brief peripheral desaturation on heavy damage / critical health to amplify crimson contrast
@@ -1017,13 +1173,14 @@ void main() {
     float flashStrength = max(uDamageFlash, critPulse * 0.62);
     col = mix(col, col + vec3(0.58, 0.035, 0.045), flashStrength * edgeMask);
     col += vec3(0.18, 0.015, 0.025) * uDamageDistort * outerMask;
+    col += uFireColor * fireStr * edgeMask * 0.035;
     col += vec3(0.14, 0.07, 0.05) * uSpeedPulse * smoothstep(0.38, 0.85, dist);
     col += vec3(0.08, 0.45, 0.52) * uPerfectDash * edgeMask * 0.65;
     col += vec3(0.42, 0.14, 0.28) * uParryFlash * edgeMask * 0.60;
 
     // Single linear -> sRGB gamma + subtle film grain against banding
     col = pow(clamp(col, 0.0, 1.0), vec3(1.0 / 2.2));
-    col = clamp(col + grain(vUv) * (0.011 + uDamageDistort * 0.018), 0.0, 1.0);
+    col = clamp(col + grain(vUv) * (0.011 + uDamageDistort * 0.018 + impStr * 0.008), 0.0, 1.0);
 
     if (uGrayscale > 0.5) {
         float g = dot(col, vec3(0.2126, 0.7152, 0.0722));
