@@ -74,6 +74,7 @@ class GameSimulation(
     val input = GameInput()
 
     @Volatile var settings = GameSettings()
+    // Compose writes mode on the UI thread; the GLES renderer consumes it on its GL thread.
     @Volatile var mode = GameMode.MENU
     @Volatile var codexKind = EnemyKind.SQUID
     @Volatile var bestTimeSec = 0f
