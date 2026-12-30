@@ -69,7 +69,14 @@ class MeshLibrary {
     val squid = ProceduralMeshes.enemySquid()
     val spider = ProceduralMeshes.enemySpider()
     val oracle = ProceduralMeshes.enemyOracle()
+    val cultist = ProceduralMeshes.enemyCultist()
+    val archon = ProceduralMeshes.enemyArchon()
+    val brazier = ProceduralMeshes.brazier()
+    val pylon = ProceduralMeshes.arcanePylon()
     val weapon = ProceduralMeshes.fppWeapon()
+    val weaponLancer = ProceduralMeshes.fppWeaponLancer()
+    val weaponReaper = ProceduralMeshes.fppWeaponReaper()
+    val weaponCantor = ProceduralMeshes.fppWeaponCantor()
     val gem = ProceduralMeshes.octahedron(0.32f, 0.56f)
     val sphere = ProceduralMeshes.sphere(1.0f, 12, 16)
     val lightShaft = ProceduralMeshes.coneOpen(topR = 1.1f, botR = 6.2f, height = 24f, seg = 18)
@@ -79,7 +86,9 @@ class MeshLibrary {
     fun release() {
         listOf(
             arenaFloor, column, obelisk, cathedralArch, banner, bell,
-            squid, spider, oracle, weapon, gem, sphere, lightShaft, pedestal, fullscreenQuad
+            squid, spider, oracle, cultist, archon, brazier, pylon,
+            weapon, weaponLancer, weaponReaper, weaponCantor,
+            gem, sphere, lightShaft, pedestal, fullscreenQuad
         ).forEach { it.release() }
     }
 }
@@ -365,15 +374,139 @@ object ProceduralMeshes {
 
     fun fppWeapon(): MeshBuffer {
         val mb = MeshBuilder()
-        // Main brutalist obsidian receiver body
         mb.addBox(0f, 0f, 0f, 0.16f, 0.18f, 0.72f)
-        // Upper copper rail shroud
         mb.addBox(0f, 0.11f, -0.12f, 0.11f, 0.06f, 0.62f)
-        // Flanking twin emitter blades
         mb.addTaperedSpike(-0.11f, 0.01f, -0.1f, -0.13f, -0.01f, -0.68f, 0.045f, 0.015f, 4)
         mb.addTaperedSpike(0.11f, 0.01f, -0.1f, 0.13f, -0.01f, -0.68f, 0.045f, 0.015f, 4)
-        // Lower counterweight grip
         mb.addBox(0f, -0.11f, 0.14f, 0.09f, 0.16f, 0.18f)
+        return mb.build()
+    }
+
+    fun fppWeaponLancer(): MeshBuffer {
+        val mb = MeshBuilder()
+        // Sleek elongated rail-lance silhouette
+        mb.addBox(0f, 0f, 0.04f, 0.13f, 0.15f, 0.66f)
+        mb.addTaperedSpike(-0.08f, 0.03f, -0.08f, -0.06f, 0.02f, -1.05f, 0.04f, 0.01f, 4)
+        mb.addTaperedSpike(0.08f, 0.03f, -0.08f, 0.06f, 0.02f, -1.05f, 0.04f, 0.01f, 4)
+        mb.addBox(0f, -0.09f, 0.14f, 0.08f, 0.15f, 0.18f)
+        mb.addBox(0f, 0.09f, 0.06f, 0.09f, 0.05f, 0.34f)
+        return mb.build()
+    }
+
+    fun fppWeaponReaper(): MeshBuffer {
+        val mb = MeshBuilder()
+        // Brutalist wide dual-barrel sawed scattergun
+        mb.addBox(0f, 0.01f, 0.02f, 0.24f, 0.19f, 0.58f)
+        mb.addBox(-0.07f, 0.06f, -0.26f, 0.09f, 0.09f, 0.42f)
+        mb.addBox(0.07f, 0.06f, -0.26f, 0.09f, 0.09f, 0.42f)
+        mb.addTaperedSpike(-0.13f, -0.04f, -0.18f, -0.17f, -0.12f, -0.58f, 0.04f, 0.01f, 4)
+        mb.addTaperedSpike(0.13f, -0.04f, -0.18f, 0.17f, -0.12f, -0.58f, 0.04f, 0.01f, 4)
+        return mb.build()
+    }
+
+    fun fppWeaponCantor(): MeshBuffer {
+        val mb = MeshBuilder()
+        // Tuning-fork amethyst bell resonator cannon
+        mb.addBox(0f, 0f, 0.06f, 0.16f, 0.17f, 0.54f)
+        mb.addLathe(
+            floatArrayOf(0.04f, 0.10f, 0.14f, 0.16f),
+            floatArrayOf(-0.22f, -0.34f, -0.48f, -0.54f),
+            10
+        )
+        mb.addTaperedSpike(-0.14f, 0.08f, -0.1f, -0.18f, 0.16f, -0.68f, 0.03f, 0.012f, 4)
+        mb.addTaperedSpike(0.14f, 0.08f, -0.1f, 0.18f, 0.16f, -0.68f, 0.03f, 0.012f, 4)
+        return mb.build()
+    }
+
+    fun enemyCultist(): MeshBuffer {
+        val mb = MeshBuilder()
+        // Tall flowing robes
+        mb.addLathe(
+            floatArrayOf(0.72f, 0.62f, 0.44f, 0.48f, 0.34f, 0.28f, 0.04f),
+            floatArrayOf(-1.45f, -0.8f, -0.1f, 0.48f, 0.86f, 1.3f, 1.72f),
+            8
+        )
+        // Floating sacrificial shoulder spikes
+        mb.addTaperedSpike(-0.46f, 0.45f, 0f, -0.92f, 1.05f, -0.2f, 0.14f, 0.02f, 4)
+        mb.addTaperedSpike(0.46f, 0.45f, 0f, 0.92f, 1.05f, -0.2f, 0.14f, 0.02f, 4)
+        // Raised censer staff
+        mb.addTaperedSpike(0.62f, -0.6f, 0.2f, 0.68f, 1.45f, 0.42f, 0.07f, 0.05f, 5)
+        mb.addLathe(
+            floatArrayOf(0.02f, 0.24f, 0.02f),
+            floatArrayOf(1.9f, 1.58f, 1.25f),
+            6, cx = 0.68f, cy = 0f, cz = 0.42f
+        )
+        return mb.build()
+    }
+
+    fun enemyArchon(): MeshBuffer {
+        val mb = MeshBuilder()
+        // Titanic crowned central eye core
+        mb.addLathe(
+            floatArrayOf(0.08f, 0.95f, 1.52f, 1.15f, 0.45f, 0.08f),
+            floatArrayOf(1.95f, 1.2f, 0.0f, -1.05f, -1.85f, -2.2f),
+            12
+        )
+        // Crown spires above the eye
+        for (i in -2..2) {
+            val a = i * 0.34f
+            mb.addTaperedSpike(sin(a) * 0.95f, 1.2f, 0f, sin(a) * 1.45f, 2.55f - kotlin.math.abs(i) * 0.28f, -0.2f, 0.18f, 0.02f, 4)
+        }
+        // Two colossal interlocking brass halo rings
+        val segs = 20
+        for (i in 0 until segs) {
+            val a0 = (i.toFloat() / segs) * (PI * 2.0).toFloat()
+            val a1 = ((i + 1).toFloat() / segs) * (PI * 2.0).toFloat()
+            mb.addTaperedSpike(
+                cos(a0) * 2.35f, sin(a0) * 2.35f, 0f,
+                cos(a1) * 2.35f, sin(a1) * 2.35f, 0f,
+                0.13f, 0.13f, 4
+            )
+            mb.addTaperedSpike(
+                cos(a0) * 2.85f, sin(a0) * 0.85f, sin(a0) * 2.65f,
+                cos(a1) * 2.85f, sin(a1) * 0.85f, sin(a1) * 2.65f,
+                0.09f, 0.09f, 4
+            )
+        }
+        // Sweeping obsidian wing-spires
+        for (side in -1..1 step 2) {
+            mb.addTaperedSpike(side * 1.2f, 0.4f, -0.2f, side * 3.8f, 2.1f, -1.1f, 0.48f, 0.04f, 4)
+            mb.addTaperedSpike(side * 1.1f, -0.3f, -0.2f, side * 3.2f, -1.4f, -0.9f, 0.42f, 0.04f, 4)
+        }
+        // 8 long writhing abyssal tentacles descending downward
+        for (i in 0 until 8) {
+            val a = (i.toFloat() / 8f) * (PI * 2.0).toFloat()
+            val ca = cos(a); val sa = sin(a)
+            val mx = ca * 1.65f; val mz = sa * 1.65f
+            mb.addTaperedSpike(ca * 0.72f, -0.95f, sa * 0.72f, mx, -2.35f, mz, 0.28f, 0.16f, 5)
+            mb.addTaperedSpike(mx, -2.35f, mz, ca * 1.1f, -3.95f, sa * 1.1f, 0.16f, 0.03f, 5)
+        }
+        return mb.build()
+    }
+
+    fun brazier(): MeshBuffer {
+        val mb = MeshBuilder()
+        mb.addLathe(
+            floatArrayOf(0.88f, 0.62f, 0.44f, 0.56f, 1.18f, 1.32f, 0.95f),
+            floatArrayOf(0f, 0.45f, 1.35f, 1.95f, 2.28f, 2.55f, 2.48f),
+            8
+        )
+        return mb.build()
+    }
+
+    fun arcanePylon(): MeshBuffer {
+        val mb = MeshBuilder()
+        mb.addLathe(
+            floatArrayOf(1.25f, 0.92f, 0.58f, 0.42f, 0.06f),
+            floatArrayOf(0f, 0.8f, 4.2f, 6.2f, 7.6f),
+            6
+        )
+        // Floating sigil crown around top
+        mb.addLathe(
+            floatArrayOf(0.04f, 0.55f, 0.04f),
+            floatArrayOf(9.4f, 8.6f, 7.8f),
+            4
+        )
         return mb.build()
     }
 

@@ -213,7 +213,7 @@ class EmberRenderer(
         val fogR = lerp3(0.042f, 0.11f, 0.16f, arc)
         val fogG = lerp3(0.054f, 0.055f, 0.028f, arc)
         val fogB = lerp3(0.095f, 0.045f, 0.042f, arc)
-        val isCathedral = sim.settings.arena == ArenaType.CATHEDRAL || sim.mode == GameMode.MENU || sim.mode == GameMode.OPTIONS
+        val isCathedral = sim.settings.arena == ArenaType.CATHEDRAL
 
         // PASS 1: Tight 24-unit Shadow Depth Pass
         Matrix.setLookAtM(lightViewM, 0, 14f, 28f, 12f, 0f, 0f, 0f, 0f, 1f, 0f)
@@ -324,6 +324,8 @@ class EmberRenderer(
         GLES30.glUniform1f(comp.loc("uAberration"), sim.chromaticAberration * shakeScale)
         GLES30.glUniform1f(comp.loc("uSpeedPulse"), sim.speedPulse * shakeScale)
         GLES30.glUniform1f(comp.loc("uDamageFlash"), sim.damageFlash)
+        GLES30.glUniform1f(comp.loc("uPerfectDash"), sim.perfectDashFlash)
+        GLES30.glUniform1f(comp.loc("uParryFlash"), sim.parryFlash)
         GLES30.glUniform1f(comp.loc("uFxaa"), if (currentPreset.fxaa) 1f else 0f)
         GLES30.glUniform1f(comp.loc("uGrayscale"), if (sim.settings.grayscaleDebug) 1f else 0f)
         meshes?.fullscreenQuad?.draw()
@@ -416,7 +418,9 @@ class EmberRenderer(
             when (sim.eKind[i]) {
                 0 -> lib.squid.draw()
                 1 -> lib.spider.draw()
-                else -> lib.oracle.draw()
+                2 -> lib.oracle.draw()
+                3 -> lib.cultist.draw()
+                else -> lib.archon.draw()
             }
         }
     }
@@ -564,16 +568,50 @@ class EmberRenderer(
             }
         }
 
+        // 6 sculpted bronze ritual braziers casting warm amber beacons around the abyss threshold
+        for (i in 0 until 6) {
+            val a = (i / 6f) * 6.28318f + 0.52f
+            val r = 21.6f
+            val bx = cos(a) * r
+            val bz = sin(a) * r
+            val flicker = 0.72f + 0.28f * sin(sim.menuOrbitTime * 6.5f + i * 1.9f)
+            Matrix.setIdentityM(modelM, 0)
+            Matrix.translateM(modelM, 0, bx, 0f, bz)
+            GLES30.glUniformMatrix4fv(ar.loc("uModel"), 1, false, modelM, 0)
+            GLES30.glUniform1f(ar.loc("uSwayAmount"), 0f)
+            GLES30.glUniform3f(ar.loc("uTint"), 0.88f, 0.62f, 0.36f)
+            GLES30.glUniform3f(ar.loc("uEmissive"), 0.92f * flicker, 0.36f * flicker, 0.08f * flicker)
+            GLES30.glUniform1f(ar.loc("uMetallic"), 0.86f)
+            lib.brazier.draw()
+        }
+
+        // 4 Arcane Pylons in ECLIPSE_ALTAR arena (glow bright crimson/amethyst when standing near!)
+        if (sim.settings.arena == ArenaType.ECLIPSE_ALTAR) {
+            val pPulse = if (sim.pylonBoostActive) 1.15f else 0.48f + 0.18f * sin(sim.menuOrbitTime * 3.4f)
+            for (a in sim.pylonAngles) {
+                val px = cos(a) * sim.pylonRadius
+                val pz = sin(a) * sim.pylonRadius
+                Matrix.setIdentityM(modelM, 0)
+                Matrix.translateM(modelM, 0, px, 0f, pz)
+                GLES30.glUniformMatrix4fv(ar.loc("uModel"), 1, false, modelM, 0)
+                GLES30.glUniform1f(ar.loc("uSwayAmount"), 0f)
+                GLES30.glUniform3f(ar.loc("uTint"), 0.48f, 0.34f, 0.56f)
+                GLES30.glUniform3f(ar.loc("uEmissive"), 0.95f * pPulse, 0.24f * pPulse, 0.85f * pPulse)
+                GLES30.glUniform1f(ar.loc("uMetallic"), 0.78f)
+                lib.pylon.draw()
+            }
+        }
+
         // The Cathedral Bell hovering at the crown of the arena (swings gently, pulses amethyst when ready!)
         val bellSwing = sin(sim.menuOrbitTime * 1.1f) * 4.5f + (1f - sim.bellCharge) * sin(sim.menuOrbitTime * 14f) * 12f
-        val bellGlow = if (sim.bellCharge >= 0.99f) 0.55f + 0.35f * sin(sim.menuOrbitTime * 3f) else 0.12f
+        val bellGlow = if (sim.bellCharge >= 0.99f) 0.58f + 0.38f * sin(sim.menuOrbitTime * 3f) else 0.12f
         Matrix.setIdentityM(modelM, 0)
         Matrix.translateM(modelM, 0, 0f, if (isCathedral) 11.2f else 9.6f, 0f)
         Matrix.rotateM(modelM, 0, bellSwing, 0f, 0f, 1f)
         GLES30.glUniformMatrix4fv(ar.loc("uModel"), 1, false, modelM, 0)
         GLES30.glUniform1f(ar.loc("uSwayAmount"), 0f)
         GLES30.glUniform3f(ar.loc("uTint"), 0.92f, 0.76f, 0.58f)
-        GLES30.glUniform3f(ar.loc("uEmissive"), 0.58f * bellGlow, 0.24f * bellGlow, 1.05f * bellGlow)
+        GLES30.glUniform3f(ar.loc("uEmissive"), 0.62f * bellGlow, 0.26f * bellGlow, 1.12f * bellGlow)
         GLES30.glUniform1f(ar.loc("uMetallic"), 0.92f)
         lib.bell.draw()
     }
@@ -599,7 +637,11 @@ class EmberRenderer(
             if (!sim.eActive[i]) continue
             val kind = sim.eKind[i]
             val elite = EliteAffix.entries[sim.eElite[i]]
-            val scale = if (elite != EliteAffix.NONE) 1.24f else 1.0f
+            val scale = when {
+                kind == 4 -> 1.18f + if (sim.eBossPhase[i] == 2) 0.12f else 0f
+                elite != EliteAffix.NONE -> 1.24f
+                else -> 1.0f
+            }
 
             Matrix.setIdentityM(modelM, 0)
             Matrix.translateM(modelM, 0, sim.eX[i], sim.eY[i], sim.eZ[i])
@@ -611,9 +653,17 @@ class EmberRenderer(
             when (kind) {
                 0 -> GLES30.glUniform3f(en.loc("uBaseColor"), 0.22f, 0.14f, 0.28f) // Squid
                 1 -> GLES30.glUniform3f(en.loc("uBaseColor"), 0.26f, 0.12f, 0.12f) // Spider
-                else -> GLES30.glUniform3f(en.loc("uBaseColor"), 0.16f, 0.12f, 0.26f) // Oracle
+                2 -> GLES30.glUniform3f(en.loc("uBaseColor"), 0.16f, 0.12f, 0.26f) // Oracle
+                3 -> GLES30.glUniform3f(en.loc("uBaseColor"), 0.24f, 0.10f, 0.28f) // Cultist
+                else -> GLES30.glUniform3f(en.loc("uBaseColor"), 0.18f, 0.08f, 0.14f) // Archon Boss
             }
-            if (elite != EliteAffix.NONE) {
+            if (kind == 4) {
+                if (sim.eBossPhase[i] == 2) {
+                    GLES30.glUniform3f(en.loc("uRimColor"), 2.15f, 0.42f, 0.26f)
+                } else {
+                    GLES30.glUniform3f(en.loc("uRimColor"), 1.95f, 1.32f, 0.36f)
+                }
+            } else if (elite != EliteAffix.NONE) {
                 val r = ((elite.colorHex shr 16) and 0xFF) / 255f
                 val g = ((elite.colorHex shr 8) and 0xFF) / 255f
                 val b = (elite.colorHex and 0xFF) / 255f
@@ -622,7 +672,8 @@ class EmberRenderer(
                 when (kind) {
                     0 -> GLES30.glUniform3f(en.loc("uRimColor"), 1.0f, 0.42f, 0.36f)
                     1 -> GLES30.glUniform3f(en.loc("uRimColor"), 1.15f, 0.32f, 0.28f)
-                    else -> GLES30.glUniform3f(en.loc("uRimColor"), 0.92f, 0.48f, 1.35f)
+                    2 -> GLES30.glUniform3f(en.loc("uRimColor"), 0.92f, 0.48f, 1.35f)
+                    else -> GLES30.glUniform3f(en.loc("uRimColor"), 1.25f, 0.52f, 1.65f)
                 }
             }
             GLES30.glUniform1f(en.loc("uHpRatio"), (sim.eHp[i] / max(1f, sim.eMaxHp[i])).coerceIn(0f, 1f))
@@ -635,7 +686,9 @@ class EmberRenderer(
             when (kind) {
                 0 -> lib.squid.draw()
                 1 -> lib.spider.draw()
-                else -> lib.oracle.draw()
+                2 -> lib.oracle.draw()
+                3 -> lib.cultist.draw()
+                else -> lib.archon.draw()
             }
         }
     }
@@ -654,10 +707,18 @@ class EmberRenderer(
             val bob = sin(sim.gPhase[i]) * 0.14f
             Matrix.translateM(modelM, 0, sim.gX[i], sim.gY[i] + bob, sim.gZ[i])
             Matrix.rotateM(modelM, 0, sim.gPhase[i] * 75f, 0f, 1f, 0f)
-            Matrix.multiplyMM(mvpM, 0, viewProjM, 0, modelM, 0)
-            GLES30.glUniformMatrix4fv(locMvp, 1, false, mvpM, 0)
-            val boost = if (sim.gValue[i] > 1) 1.9f else 1.45f
-            GLES30.glUniform4f(locCol, 1.0f * boost, 0.72f * boost, 0.22f * boost, 1f)
+            if (sim.gValue[i] == 99) {
+                // Radiant Crimson Blood Vitality Orb
+                Matrix.scaleM(modelM, 0, 1.35f, 1.35f, 1.35f)
+                Matrix.multiplyMM(mvpM, 0, viewProjM, 0, modelM, 0)
+                GLES30.glUniformMatrix4fv(locMvp, 1, false, mvpM, 0)
+                GLES30.glUniform4f(locCol, 2.25f, 0.25f, 0.35f, 1f)
+            } else {
+                Matrix.multiplyMM(mvpM, 0, viewProjM, 0, modelM, 0)
+                GLES30.glUniformMatrix4fv(locMvp, 1, false, mvpM, 0)
+                val boost = if (sim.gValue[i] > 1) 1.95f else 1.48f
+                GLES30.glUniform4f(locCol, 1.0f * boost, 0.72f * boost, 0.22f * boost, 1f)
+            }
             lib.gem.draw()
         }
 
@@ -753,7 +814,12 @@ class EmberRenderer(
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex.bronzeAlbedo)
         GLES30.glUniform1i(wp.loc("uAlbedo"), 0)
-        lib.weapon.draw()
+        when (sim.settings.selectedClass.weaponModelId) {
+            1 -> lib.weaponLancer.draw()
+            2 -> lib.weaponReaper.draw()
+            3 -> lib.weaponCantor.draw()
+            else -> lib.weapon.draw()
+        }
     }
 
     private fun renderCodexScene(
@@ -817,10 +883,22 @@ class EmberRenderer(
                 GLES30.glUniform3f(en.loc("uRimColor"), 1.35f, 0.32f, 0.28f)
                 lib.spider.draw()
             }
-            else -> {
+            2 -> {
                 GLES30.glUniform3f(en.loc("uBaseColor"), 0.18f, 0.12f, 0.28f)
                 GLES30.glUniform3f(en.loc("uRimColor"), 1.05f, 0.55f, 1.5f)
                 lib.oracle.draw()
+            }
+            3 -> {
+                GLES30.glUniform3f(en.loc("uBaseColor"), 0.24f, 0.10f, 0.28f)
+                GLES30.glUniform3f(en.loc("uRimColor"), 1.25f, 0.52f, 1.65f)
+                lib.cultist.draw()
+            }
+            else -> {
+                Matrix.scaleM(modelM, 0, 0.55f, 0.55f, 0.55f)
+                GLES30.glUniformMatrix4fv(en.loc("uModel"), 1, false, modelM, 0)
+                GLES30.glUniform3f(en.loc("uBaseColor"), 0.18f, 0.08f, 0.14f)
+                GLES30.glUniform3f(en.loc("uRimColor"), 1.95f, 1.32f, 0.36f)
+                lib.archon.draw()
             }
         }
     }

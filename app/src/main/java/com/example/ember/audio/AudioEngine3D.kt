@@ -15,8 +15,8 @@ class AudioEngine3D {
         const val SAMPLE_RATE = 22050
         const val CHANNELS = 2
         const val FRAME_SAMPLES = 512
-        const val MAX_VOICES = 20
-        const val REVERB_LEN = 12000 // ~0.54s feedback buffer
+        const val MAX_VOICES = 24
+        const val REVERB_LEN = 12800 // ~0.58s cavernous cathedral buffer
         const val TWO_PI = (PI * 2.0).toFloat()
 
         // Voice types
@@ -32,6 +32,12 @@ class AudioEngine3D {
         const val V_DASH = 9
         const val V_HURT = 10
         const val V_VOICE = 11
+        const val V_PERFECT_DASH = 12
+        const val V_PARRY = 13
+        const val V_BOSS_ROAR = 14
+        const val V_BOSS_DEATH = 15
+        const val V_CUTSCENE_CHORD = 16
+        const val V_UPGRADE = 17
     }
 
     @Volatile private var running = false
@@ -39,11 +45,13 @@ class AudioEngine3D {
     @Volatile private var sfxGain = 0.85f
     @Volatile private var droneGain = 0.55f
     @Volatile private var voicesEnabled = true
-    @Volatile private var arenaIsCathedral = false
+    @Volatile private var arenaKind = ArenaType.CATHEDRAL
     @Volatile private var waveIntensity = 0f // 0..1
+    @Volatile private var tempoFactor = 1f   // 1..1.85
     @Volatile private var lowHpFactor = 0f   // 0..1
     @Volatile private var bellDuck = 0f      // 0..1
     @Volatile private var deadMuffle = 0f    // 0..1
+    @Volatile private var bossActive = false
 
     // Lock-free ring queue for sound triggers (no GC)
     private val queueLock = Any()
@@ -74,6 +82,8 @@ class AudioEngine3D {
     private var dronePhase1 = 0f
     private var dronePhase2 = 0f
     private var dronePhase3 = 0f
+    private var drumTimer = 0f
+    private var drumBeatIdx = 0
     private var heartbeatTimer = 0f
     private var noiseSeed = 13371337
 
@@ -112,25 +122,29 @@ class AudioEngine3D {
         arena: ArenaType,
         intensity: Float,
         lowHp: Float,
-        dead: Boolean
+        dead: Boolean,
+        tempo: Float = 1f,
+        isBoss: Boolean = false
     ) {
         sfxGain = sfxVolume.coerceIn(0f, 1f)
         droneGain = droneVolume.coerceIn(0f, 1f)
         voicesEnabled = cathedralVoices
-        arenaIsCathedral = arena == ArenaType.CATHEDRAL
+        arenaKind = arena
         waveIntensity = intensity.coerceIn(0f, 1f)
         lowHpFactor = lowHp.coerceIn(0f, 1f)
         deadMuffle = if (dead) 1f else 0f
+        tempoFactor = tempo.coerceIn(1f, 2f)
+        bossActive = isBoss
     }
 
     fun playFire(pitchJitter: Float = 1f) = enqueue(V_FIRE, 0f, pitchJitter, 0.42f)
-    fun playHit(pan: Float = 0f) = enqueue(V_HIT, pan, 1f, 0.35f)
+    fun playHit(pan: Float = 0f) = enqueue(V_HIT, pan, 1f, 0.34f)
     fun playGem(streak: Int, pan: Float = 0f) {
-        val ratio = 1f + (streak.coerceAtMost(24) * 0.045f)
+        val ratio = 1f + (streak.coerceAtMost(28) * 0.042f)
         enqueue(V_GEM, pan, ratio, 0.38f)
     }
     fun playEnemyDeath(pan: Float, isElite: Boolean) =
-        enqueue(V_DEATH, pan, if (isElite) 0.72f else 1.0f, if (isElite) 0.68f else 0.48f)
+        enqueue(V_DEATH, pan, if (isElite) 0.72f else 1.0f, if (isElite) 0.70f else 0.48f)
 
     fun playTelegraph(enemyKind: Int, pan: Float) {
         val t = when (enemyKind) {
@@ -138,15 +152,21 @@ class AudioEngine3D {
             1 -> V_TELEGRAPH_SPIDER
             else -> V_TELEGRAPH_ORACLE
         }
-        enqueue(t, pan, 1f, 0.36f)
+        enqueue(t, pan, if (enemyKind == 3) 1.25f else 1f, 0.36f)
     }
 
-    fun playBell() = enqueue(V_BELL, 0f, 1f, 0.92f)
-    fun playUlt() = enqueue(V_ULT, 0f, 1f, 0.80f)
+    fun playBell() = enqueue(V_BELL, 0f, 1f, 0.94f)
+    fun playUlt() = enqueue(V_ULT, 0f, 1f, 0.84f)
     fun playDash() = enqueue(V_DASH, 0f, 1f, 0.42f)
-    fun playHurt(pan: Float) = enqueue(V_HURT, pan, 1f, 0.75f)
+    fun playHurt(pan: Float) = enqueue(V_HURT, pan, 1f, 0.76f)
+    fun playPerfectDash() = enqueue(V_PERFECT_DASH, 0f, 1f, 0.68f)
+    fun playParry() = enqueue(V_PARRY, 0f, 1f, 0.72f)
+    fun playBossRoar() = enqueue(V_BOSS_ROAR, 0f, 1f, 0.95f)
+    fun playBossDeath() = enqueue(V_BOSS_DEATH, 0f, 1f, 0.98f)
+    fun playCutsceneChord(pitch: Float = 1f) = enqueue(V_CUTSCENE_CHORD, 0f, pitch, 0.72f)
+    fun playUpgrade() = enqueue(V_UPGRADE, 0f, 1f, 0.58f)
     fun playCathedralVoice() {
-        if (voicesEnabled) enqueue(V_VOICE, 0f, 1f, 0.46f)
+        if (voicesEnabled) enqueue(V_VOICE, 0f, 1f, 0.48f)
     }
 
     private fun enqueue(type: Int, pan: Float, pitch: Float, gain: Float) {
@@ -200,43 +220,71 @@ class AudioEngine3D {
         while (running) {
             drainQueue()
 
-            val isCathedral = arenaIsCathedral
-            val revFb = if (isCathedral) 0.54f else 0.24f
-            val revMix = if (isCathedral) 0.34f else 0.14f
-            val revDelay = if (isCathedral) 8400 else 3600
-            val pauseAtten = if (paused) 0.26f else 1.0f
+            val revFb = when (arenaKind) {
+                ArenaType.CATHEDRAL -> 0.56f
+                ArenaType.ECLIPSE_ALTAR -> 0.44f
+                ArenaType.OPEN_ABYSS -> 0.26f
+            }
+            val revMix = when (arenaKind) {
+                ArenaType.CATHEDRAL -> 0.36f
+                ArenaType.ECLIPSE_ALTAR -> 0.28f
+                ArenaType.OPEN_ABYSS -> 0.16f
+            }
+            val revDelay = when (arenaKind) {
+                ArenaType.CATHEDRAL -> 9000
+                ArenaType.ECLIPSE_ALTAR -> 6200
+                ArenaType.OPEN_ABYSS -> 3600
+            }
+            val pauseAtten = if (paused) 0.25f else 1.0f
             val deadAtten = 1f - deadMuffle * 0.55f
-            val targetLp = if (paused || deadMuffle > 0.5f) 0.14f else if (lowHpFactor > 0.4f) 0.38f else 0.85f
+            val targetLp = if (paused || deadMuffle > 0.5f) 0.14f else if (lowHpFactor > 0.4f) 0.38f else 0.88f
 
-            val baseDroneFreq = 46f + waveIntensity * 14f
+            val baseDroneFreq = (if (bossActive) 38f else 46f) + waveIntensity * 14f + (tempoFactor - 1f) * 10f
+            val beatPeriod = (0.68f / tempoFactor).coerceIn(0.32f, 0.72f)
 
             for (i in 0 until FRAME_SAMPLES) {
                 bellDuck *= 0.99985f
 
-                // Evolving cosmic horror drone
+                // Evolving cosmic horror organ drone
                 dronePhase1 += TWO_PI * baseDroneFreq * dt
-                dronePhase2 += TWO_PI * (baseDroneFreq * 1.498f) * dt
+                dronePhase2 += TWO_PI * (baseDroneFreq * if (bossActive) 1.414f else 1.498f) * dt
                 dronePhase3 += TWO_PI * (baseDroneFreq * 0.502f) * dt
                 if (dronePhase1 > TWO_PI) dronePhase1 -= TWO_PI
                 if (dronePhase2 > TWO_PI) dronePhase2 -= TWO_PI
                 if (dronePhase3 > TWO_PI) dronePhase3 -= TWO_PI
 
                 val droneMod = 0.72f + 0.28f * sin(dronePhase3)
-                var mixL = (sin(dronePhase1) * 0.28f + sin(dronePhase2) * (0.09f + waveIntensity * 0.12f)) *
+                val bossGrowl = if (bossActive) 0.14f * sin(dronePhase1 * 0.5f) else 0f
+                var mixL = (sin(dronePhase1) * 0.26f + sin(dronePhase2) * (0.10f + waveIntensity * 0.12f) + bossGrowl) *
                     droneMod * droneGain * pauseAtten * (1f - bellDuck * 0.4f)
-                var mixR = (sin(dronePhase1 + 0.22f) * 0.28f + sin(dronePhase2 - 0.18f) * (0.09f + waveIntensity * 0.12f)) *
+                var mixR = (sin(dronePhase1 + 0.24f) * 0.26f + sin(dronePhase2 - 0.19f) * (0.10f + waveIntensity * 0.12f) - bossGrowl) *
                     droneMod * droneGain * pauseAtten * (1f - bellDuck * 0.4f)
+
+                // Accelerating gothic war-drum pulse during action
+                if (!paused && deadMuffle < 0.5f && waveIntensity > 0.08f) {
+                    drumTimer += dt
+                    if (drumTimer >= beatPeriod) {
+                        drumTimer -= beatPeriod
+                        drumBeatIdx = (drumBeatIdx + 1) and 3
+                    }
+                    val accent = if (drumBeatIdx == 0) 1.0f else if (drumBeatIdx == 2) 0.65f else if (bossActive) 0.45f else 0.22f
+                    val drumEnv = exp(-drumTimer * (16f + tempoFactor * 4f)) * accent
+                    val kick = sin(drumTimer * TWO_PI * (52f - drumTimer * 110f).coerceAtLeast(28f)) * drumEnv *
+                        (0.08f + waveIntensity * 0.14f + if (bossActive) 0.10f else 0f) * droneGain
+                    mixL += kick
+                    mixR += kick
+                }
 
                 // Low HP pulse heartbeat
                 if (lowHpFactor > 0.25f && !paused && deadMuffle < 0.5f) {
                     heartbeatTimer += dt
-                    val period = 0.82f
+                    val period = (0.82f / tempoFactor).coerceAtLeast(0.48f)
                     if (heartbeatTimer >= period) heartbeatTimer -= period
                     val thump = if (heartbeatTimer < 0.18f) {
                         exp(-heartbeatTimer * 24f) * sin(heartbeatTimer * TWO_PI * 52f)
                     } else 0f
-                    mixL += thump * 0.25f * lowHpFactor
-                    mixR += thump * 0.25f * lowHpFactor
+                    mixL += thump * 0.26f * lowHpFactor
+                    mixR += thump * 0.26f * lowHpFactor
                 }
 
                 // Synthesize active SFX voices
@@ -307,16 +355,15 @@ class AudioEngine3D {
                             send = 0.50f
                         }
                         V_BELL -> {
-                            val env = exp(-t * 2.4f)
+                            val env = exp(-t * 2.2f)
                             val p2 = vPhase2[v]
-                            // Inharmonic bronze cathedral bell partials
                             s = (sin(p) * 0.45f + sin(p * 2.0f) * 0.22f + sin(p2) * 0.24f + sin(p * 4.07f) * 0.09f) * env
                             vPhase[v] = p + TWO_PI * f * dt
                             vPhase2[v] = p2 + TWO_PI * (f * 2.756f) * dt
-                            send = 0.82f
+                            send = 0.85f
                         }
                         V_ULT -> {
-                            val env = exp(-t * 3.2f)
+                            val env = exp(-t * 3.0f)
                             s = (sin(p) * 0.65f + sin(vPhase2[v]) * 0.25f + nextNoise() * 0.1f) * env
                             vPhase[v] = p + TWO_PI * (f * (1f - t * 0.7f)) * dt
                             vPhase2[v] = vPhase2[v] + TWO_PI * (f * 2.01f) * dt
@@ -341,6 +388,49 @@ class AudioEngine3D {
                             vPhase2[v] = vPhase2[v] + TWO_PI * (f * 1.25f) * dt
                             send = 0.78f
                         }
+                        V_PERFECT_DASH -> {
+                            val env = exp(-t * 5.2f)
+                            s = (sin(p) * 0.55f + sin(vPhase2[v]) * 0.45f) * env
+                            vPhase[v] = p + TWO_PI * (f * (1f + t * 0.35f)) * dt
+                            vPhase2[v] = vPhase2[v] + TWO_PI * (f * 1.5f) * dt
+                            send = 0.55f
+                        }
+                        V_PARRY -> {
+                            val env = exp(-t * 4.8f)
+                            s = (sin(p) * 0.48f + sin(vPhase2[v]) * 0.32f + nextNoise() * 0.2f * exp(-t * 14f)) * env
+                            vPhase[v] = p + TWO_PI * f * dt
+                            vPhase2[v] = vPhase2[v] + TWO_PI * (f * 2.41f) * dt
+                            send = 0.68f
+                        }
+                        V_BOSS_ROAR -> {
+                            val env = sin(t * PI.toFloat()) * (1f - t * 0.3f)
+                            val mod = 1f + 0.12f * sin(p * 0.22f)
+                            s = (sin(p) * 0.52f + sin(vPhase2[v]) * 0.32f + nextNoise() * 0.22f) * env
+                            vPhase[v] = p + TWO_PI * (f * mod * (1f - t * 0.42f)) * dt
+                            vPhase2[v] = vPhase2[v] + TWO_PI * (f * 1.414f * (1f - t * 0.38f)) * dt
+                            send = 0.88f
+                        }
+                        V_BOSS_DEATH -> {
+                            val env = exp(-t * 1.8f)
+                            s = (sin(p) * 0.48f + sin(vPhase2[v]) * 0.30f + nextNoise() * 0.32f) * env
+                            vPhase[v] = p + TWO_PI * (f * (1f - t * 0.55f)) * dt
+                            vPhase2[v] = vPhase2[v] + TWO_PI * (f * 2.756f) * dt
+                            send = 0.92f
+                        }
+                        V_CUTSCENE_CHORD -> {
+                            val env = sin(t * PI.toFloat())
+                            s = (sin(p) * 0.38f + sin(p * 1.5f) * 0.28f + sin(vPhase2[v]) * 0.34f) * env
+                            vPhase[v] = p + TWO_PI * f * dt
+                            vPhase2[v] = vPhase2[v] + TWO_PI * (f * 1.189f) * dt // dark minor third
+                            send = 0.86f
+                        }
+                        V_UPGRADE -> {
+                            val env = exp(-t * 4.2f)
+                            s = (sin(p) * 0.55f + sin(vPhase2[v]) * 0.45f) * env
+                            vPhase[v] = p + TWO_PI * (f + t * 220f) * dt
+                            vPhase2[v] = vPhase2[v] + TWO_PI * (f * 1.5f + t * 330f) * dt
+                            send = 0.45f
+                        }
                     }
 
                     val out = s * vGain[v]
@@ -353,7 +443,7 @@ class AudioEngine3D {
                     vAge[v] = age + dt
                 }
 
-                // Read stereo reverb tap with gentle cross-feed
+                // Stereo cathedral reverb tap
                 val readIdx = (revIdx - revDelay + REVERB_LEN) % REVERB_LEN
                 val rTapL = revL[readIdx]
                 val rTapR = revR[readIdx]
@@ -366,11 +456,9 @@ class AudioEngine3D {
                 val rawL = mixL + (dryL + rTapL * revMix) * sfxScale
                 val rawR = mixR + (dryR + rTapR * revMix) * sfxScale
 
-                // Snapshot lowpass filter
                 lpL += (rawL - lpL) * targetLp
                 lpR += (rawR - lpR) * targetLp
 
-                // Soft limiter to prevent harsh clipping
                 val outL = softClip(lpL)
                 val outR = softClip(lpR)
                 val idx = i * 2
@@ -434,11 +522,17 @@ class AudioEngine3D {
             V_TELEGRAPH_SQUID -> { vDur[slot] = 0.32f; vFreq[slot] = 360f * pitch }
             V_TELEGRAPH_SPIDER -> { vDur[slot] = 0.26f; vFreq[slot] = 240f * pitch }
             V_TELEGRAPH_ORACLE -> { vDur[slot] = 0.45f; vFreq[slot] = 165f * pitch }
-            V_BELL -> { vDur[slot] = 1.95f; vFreq[slot] = 146.8f; bellDuck = 1f }
-            V_ULT -> { vDur[slot] = 0.92f; vFreq[slot] = 110f }
+            V_BELL -> { vDur[slot] = 2.05f; vFreq[slot] = 146.8f; bellDuck = 1f }
+            V_ULT -> { vDur[slot] = 0.96f; vFreq[slot] = 110f }
             V_DASH -> { vDur[slot] = 0.22f; vFreq[slot] = 160f }
             V_HURT -> { vDur[slot] = 0.26f; vFreq[slot] = 100f }
-            V_VOICE -> { vDur[slot] = 1.1f; vFreq[slot] = 196f }
+            V_VOICE -> { vDur[slot] = 1.15f; vFreq[slot] = 196f }
+            V_PERFECT_DASH -> { vDur[slot] = 0.38f; vFreq[slot] = 740f }
+            V_PARRY -> { vDur[slot] = 0.45f; vFreq[slot] = 580f }
+            V_BOSS_ROAR -> { vDur[slot] = 1.75f; vFreq[slot] = 92f; bellDuck = 0.85f }
+            V_BOSS_DEATH -> { vDur[slot] = 2.2f; vFreq[slot] = 128f; bellDuck = 1f }
+            V_CUTSCENE_CHORD -> { vDur[slot] = 2.4f; vFreq[slot] = 110f * pitch }
+            V_UPGRADE -> { vDur[slot] = 0.42f; vFreq[slot] = 440f }
         }
     }
 

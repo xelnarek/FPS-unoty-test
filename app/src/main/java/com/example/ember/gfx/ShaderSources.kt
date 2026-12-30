@@ -62,23 +62,33 @@ void main() {
 
     vec3 col = mix(lowCol, highCol, pow(h, 0.65));
 
-    // Distant cosmic eclipse ring behind the horizon
+    // Distant cosmic eclipse ring + swirling nebula behind the horizon
     vec3 sunDir = normalize(vec3(0.18, 0.34, -0.92));
     float d = dot(dir, sunDir);
+    float angle = atan(dir.y - 0.34, dir.x - 0.18);
+    float nebula = 0.5 + 0.5 * sin(angle * 7.0 + uTime * 0.45 + dir.z * 4.0) * sin(angle * 3.0 - uTime * 0.25);
+    float corona = smoothstep(0.84, 0.985, d) * (1.0 - smoothstep(0.988, 0.996, d));
     float ring = smoothstep(0.955, 0.985, d) * (1.0 - smoothstep(0.987, 0.996, d));
-    vec3 eclipseCol = mix(vec3(0.58, 0.32, 0.92), vec3(1.55, 0.25, 0.18), uArc);
-    col += eclipseCol * ring * (0.9 + 0.2 * sin(uTime * 0.8));
+    vec3 eclipseCol = mix(vec3(0.62, 0.32, 0.98), vec3(1.65, 0.28, 0.18), uArc);
+    col += eclipseCol * ring * (0.95 + 0.22 * sin(uTime * 0.9));
+    col += mix(vec3(0.28, 0.10, 0.48), vec3(0.65, 0.14, 0.10), uArc) * corona * nebula * 0.65;
 
-    // Soft cathedral upper amethyst haze
-    col += vec3(0.10, 0.04, 0.18) * uIsCathedral * smoothstep(0.35, 0.95, h);
+    // Subtle cosmic iris slit inside the eclipse core when the abyss intensifies
+    float slit = exp(-pow((dir.x - 0.18) * 34.0, 2.0)) * smoothstep(0.986, 0.995, d);
+    col += mix(vec3(0.9, 0.55, 1.4), vec3(2.2, 0.85, 0.18), uArc) * slit * (0.25 + uArc * 0.75);
+
+    // Subtle amethyst cathedral haze & flickering distant lightning vein
+    col += vec3(0.12, 0.045, 0.22) * uIsCathedral * smoothstep(0.30, 0.95, h);
+    float flash = pow(max(0.0, sin(uTime * 1.7 + sin(uTime * 3.9))), 28.0) * uArc;
+    col += vec3(0.45, 0.22, 0.78) * flash * smoothstep(0.2, 0.8, h) * 0.45;
 
     // Subtle ash stars high above
-    float star = step(0.9965, hash(floor(dir.xz * 240.0 + dir.y * 120.0)));
-    col += vec3(0.45, 0.42, 0.55) * star * smoothstep(0.45, 0.8, h) * 0.55;
+    float star = step(0.9962, hash(floor(dir.xz * 240.0 + dir.y * 120.0)));
+    col += vec3(0.55, 0.48, 0.68) * star * smoothstep(0.45, 0.8, h) * 0.62;
 
     // Gentle horizon mist band
-    float band = exp(-abs(dir.y) * 6.5);
-    col += lowCol * band * 0.85;
+    float band = exp(-abs(dir.y) * 6.0);
+    col += lowCol * band * 0.92;
 
     fragColor = vec4(col, 1.0);
 }
@@ -626,6 +636,8 @@ uniform float uShockwave;
 uniform float uAberration;
 uniform float uSpeedPulse;
 uniform float uDamageFlash;
+uniform float uPerfectDash;
+uniform float uParryFlash;
 uniform float uFxaa;
 uniform float uGrayscale;
 
@@ -636,6 +648,10 @@ vec3 acesFilm(vec3 x) {
     const float d = 0.59;
     const float e = 0.14;
     return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+}
+
+float grain(vec2 uv) {
+    return fract(sin(dot(uv * 1024.0, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
 }
 
 vec3 sampleFxaa(vec2 uv) {
@@ -661,8 +677,8 @@ void main() {
     float waveOffset = uShockwave * 0.018 * sin(dist * 26.0 - (1.0 - uShockwave) * 14.0) * (1.0 - dist);
     vec2 uv = clamp(vUv + dir * waveOffset, 0.001, 0.999);
 
-    // Subtle chromatic aberration on Bell / hit / ULT
-    float ca = (uAberration * 0.007 + uSpeedPulse * 0.003) * dist;
+    // Subtle chromatic aberration on Bell / hit / ULT / Perfect Dash
+    float ca = (uAberration * 0.007 + uSpeedPulse * 0.0035 + uPerfectDash * 0.004) * dist;
     vec3 col;
     if (ca > 0.0003) {
         col.r = sampleFxaa(clamp(uv + dir * ca, 0.001, 0.999)).r;
@@ -676,19 +692,23 @@ void main() {
     col += bloom;
 
     if (uHdrEnabled > 0.5) {
-        col = acesFilm(col * 1.12);
+        col = acesFilm(col * 1.15);
     } else {
         col = clamp(col / (col + vec3(1.0)), 0.0, 1.0);
     }
 
-    // Subtle cinematic vignette + damage crimson edge + dash pulse
-    float vig = smoothstep(0.95, 0.25, dist);
-    col *= mix(0.62, 1.0, vig);
-    col = mix(col, col + vec3(0.55, 0.05, 0.07), uDamageFlash * smoothstep(0.2, 0.85, dist));
-    col += vec3(0.18, 0.14, 0.25) * uSpeedPulse * smoothstep(0.38, 0.85, dist);
+    // Cinematic vignette + damage crimson + Perfect Dash cyan + Bell Parry amethyst
+    float vig = smoothstep(0.95, 0.24, dist);
+    col *= mix(0.60, 1.0, vig);
+    float edgeMask = smoothstep(0.22, 0.85, dist);
+    col = mix(col, col + vec3(0.58, 0.05, 0.07), uDamageFlash * edgeMask);
+    col += vec3(0.18, 0.14, 0.25) * uSpeedPulse * smoothstep(0.36, 0.85, dist);
+    col += vec3(0.10, 0.52, 0.58) * uPerfectDash * edgeMask * 0.72;
+    col += vec3(0.46, 0.18, 0.72) * uParryFlash * edgeMask * 0.65;
 
-    // Linear to sRGB gamma
+    // Linear to sRGB gamma + delicate anti-banding grain
     col = pow(clamp(col, 0.0, 1.0), vec3(1.0 / 2.2));
+    col = clamp(col + grain(vUv) * 0.012, 0.0, 1.0);
 
     // Readability audit grayscale toggle
     if (uGrayscale > 0.5) {

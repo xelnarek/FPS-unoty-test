@@ -20,7 +20,7 @@ import com.example.ember.gfx.EmberRenderer
 import com.example.ember.model.GameMode
 import com.example.ember.model.GameSettings
 import com.example.ember.model.HudSnapshot
-import com.example.ember.model.UserProfile
+import com.example.ember.model.MetaUpgrade
 
 @Composable
 fun EmberGameScreen() {
@@ -39,6 +39,7 @@ fun EmberGameScreen() {
         ).apply {
             settings = profile.settings
             bestTimeSec = profile.bestTimeSec
+            metaRanks = profile.metaRanks
         }
     }
 
@@ -82,9 +83,20 @@ fun EmberGameScreen() {
         sim.settings = updated
     }
 
+    fun applyMetaPurchase(upgrade: MetaUpgrade): Result<Unit> {
+        return profileStore.purchaseMetaUpgrade(profile, upgrade).map { updated ->
+            profile = updated
+            sim.metaRanks = updated.metaRanks
+            audio.playUpgrade()
+        }
+    }
+
     // Back navigation handling for all secondary modes
     BackHandler(enabled = snap.mode != GameMode.MENU) {
         when (snap.mode) {
+            GameMode.CUTSCENE_INTRO, GameMode.CUTSCENE_BOSS -> {
+                sim.skipCutscene()
+            }
             GameMode.PLAYING, GameMode.FLY_IN -> {
                 sim.mode = GameMode.PAUSED
                 audio.setPaused(true)
@@ -124,9 +136,27 @@ fun EmberGameScreen() {
                 profile = profile,
                 input = sim.input,
                 onSelectClass = { pc -> applySettings(profile.settings.copy(selectedClass = pc)) },
-                onPlay = { sim.startRun(instant = false) },
+                onPlay = {
+                    if (!profile.introSeen) {
+                        profile = profileStore.markIntroSeen(profile)
+                        sim.startIntroCutscene(launchRunAfter = true)
+                    } else {
+                        sim.startRun(instant = false)
+                    }
+                },
+                onPlayIntro = { sim.startIntroCutscene(launchRunAfter = false) },
                 onOpenCodex = { sim.mode = GameMode.CODEX },
                 onOpenOptions = { sim.mode = GameMode.OPTIONS }
+            )
+
+            GameMode.CUTSCENE_INTRO -> IntroCutsceneOverlay(
+                snap = snap,
+                onSkip = { sim.skipCutscene() }
+            )
+
+            GameMode.CUTSCENE_BOSS -> BossCutsceneOverlay(
+                snap = snap,
+                onSkip = { sim.skipCutscene() }
             )
 
             GameMode.FLY_IN, GameMode.PLAYING -> CombatHud(
@@ -182,12 +212,14 @@ fun EmberGameScreen() {
                     sim.settings = profile.settings
                     "Wykryto: $note"
                 },
+                onPurchaseMeta = ::applyMetaPurchase,
                 onExportEmber1 = { profileStore.exportEmber1(profile) },
                 onImportEmber1 = { code ->
                     profileStore.importEmber1(code).map { imported ->
                         profile = imported
                         sim.settings = imported.settings
                         sim.bestTimeSec = imported.bestTimeSec
+                        sim.metaRanks = imported.metaRanks
                     }
                 },
                 onRestoreBackup = {
@@ -195,6 +227,7 @@ fun EmberGameScreen() {
                         profile = restored
                         sim.settings = restored.settings
                         sim.bestTimeSec = restored.bestTimeSec
+                        sim.metaRanks = restored.metaRanks
                     }
                 },
                 onBack = { sim.mode = GameMode.MENU }

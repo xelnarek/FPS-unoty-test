@@ -6,6 +6,7 @@ import android.util.Base64
 import com.example.ember.model.ArenaType
 import com.example.ember.model.FpsCap
 import com.example.ember.model.GameSettings
+import com.example.ember.model.MetaUpgrade
 import com.example.ember.model.PlayerClass
 import com.example.ember.model.QualityPreset
 import com.example.ember.model.RunResult
@@ -27,6 +28,7 @@ class ProfileStore(private val context: Context) {
                 hardwareNote = detected.second,
                 settings = GameSettings(
                     quality = detected.first,
+                    arena = ArenaType.CATHEDRAL,
                     fpsCap = if (detected.first == QualityPreset.ULTRA) FpsCap.FPS_90 else FpsCap.FPS_60
                 )
             )
@@ -80,16 +82,50 @@ class ProfileStore(private val context: Context) {
         if (result.timeSec > prevClassBest) {
             newPerClass[classKey] = result.timeSec
         }
+        val newMastery = current.classMastery.toMutableMap()
+        val masteryGain = (result.kills + result.elitesKilled * 8 + result.bossesKilled * 35 + (result.timeSec / 2f).toInt())
+        newMastery[classKey] = (newMastery[classKey] ?: 0) + masteryGain
+
         val updated = current.copy(
             bestTimeSec = maxOf(current.bestTimeSec, result.timeSec),
             bestKills = maxOf(current.bestKills, result.kills),
             bestStreak = maxOf(current.bestStreak, result.maxStreak),
             totalRuns = current.totalRuns + 1,
             lastSeed = result.eliteSeed,
-            bestPerClass = newPerClass
+            bestPerClass = newPerClass,
+            ashShards = current.ashShards + result.ashShardsEarned,
+            bossesSlain = current.bossesSlain + result.bossesKilled,
+            classMastery = newMastery,
+            introSeen = true
         )
         save(updated, keepBackup = true)
         return updated
+    }
+
+    fun markIntroSeen(current: UserProfile): UserProfile {
+        if (current.introSeen) return current
+        val updated = current.copy(introSeen = true)
+        save(updated, keepBackup = false)
+        return updated
+    }
+
+    fun purchaseMetaUpgrade(current: UserProfile, upgrade: MetaUpgrade): Result<UserProfile> {
+        val rank = current.metaRank(upgrade)
+        if (rank >= upgrade.maxRank) {
+            return Result.failure(IllegalStateException("Osiągnięto maksymalny poziom."))
+        }
+        val cost = upgrade.baseCost + rank * upgrade.costStep
+        if (current.ashShards < cost) {
+            return Result.failure(IllegalStateException("Potrzeba $cost Odłamków Popiołu."))
+        }
+        val newRanks = current.metaRanks.toMutableMap()
+        newRanks[upgrade.name] = rank + 1
+        val updated = current.copy(
+            ashShards = current.ashShards - cost,
+            metaRanks = newRanks
+        )
+        save(updated, keepBackup = true)
+        return Result.success(updated)
     }
 
     fun hasPreviousBackup(): Boolean = backupFile.exists()
@@ -143,8 +179,13 @@ class ProfileStore(private val context: Context) {
         val s = profile.settings
         val perClass = JSONObject()
         profile.bestPerClass.forEach { (k, v) -> perClass.put(k, v.toDouble()) }
+        val metaJson = JSONObject()
+        profile.metaRanks.forEach { (k, v) -> metaJson.put(k, v) }
+        val masteryJson = JSONObject()
+        profile.classMastery.forEach { (k, v) -> masteryJson.put(k, v) }
+
         return JSONObject().apply {
-            put("v", 1)
+            put("v", 2)
             put("bestTimeSec", profile.bestTimeSec.toDouble())
             put("bestKills", profile.bestKills)
             put("bestStreak", profile.bestStreak)
@@ -152,6 +193,11 @@ class ProfileStore(private val context: Context) {
             put("lastSeed", profile.lastSeed)
             put("hardwareNote", profile.hardwareNote)
             put("bestPerClass", perClass)
+            put("ashShards", profile.ashShards)
+            put("bossesSlain", profile.bossesSlain)
+            put("metaRanks", metaJson)
+            put("introSeen", profile.introSeen)
+            put("classMastery", masteryJson)
             put("settings", JSONObject().apply {
                 put("quality", s.quality.name)
                 put("arena", s.arena.name)
@@ -182,11 +228,29 @@ class ProfileStore(private val context: Context) {
                 perClassMap[k] = perClassObj.optDouble(k, 0.0).toFloat()
             }
         }
+        val metaObj = root.optJSONObject("metaRanks")
+        val metaMap = mutableMapOf<String, Int>()
+        if (metaObj != null) {
+            val keys = metaObj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                metaMap[k] = metaObj.optInt(k, 0)
+            }
+        }
+        val masteryObj = root.optJSONObject("classMastery")
+        val masteryMap = mutableMapOf<String, Int>()
+        if (masteryObj != null) {
+            val keys = masteryObj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                masteryMap[k] = masteryObj.optInt(k, 0)
+            }
+        }
         val sObj = root.optJSONObject("settings")
         val settings = if (sObj != null) {
             GameSettings(
                 quality = enumOr(sObj.optString("quality"), QualityPreset.HIGH),
-                arena = enumOr(sObj.optString("arena"), ArenaType.OPEN_ABYSS),
+                arena = enumOr(sObj.optString("arena"), ArenaType.CATHEDRAL),
                 hdrEnabled = sObj.optBoolean("hdrEnabled", true),
                 autoResolution = sObj.optBoolean("autoResolution", true),
                 fpsCap = enumOr(sObj.optString("fpsCap"), FpsCap.FPS_60),
@@ -211,7 +275,12 @@ class ProfileStore(private val context: Context) {
             lastSeed = root.optLong("lastSeed", 0L),
             hardwareNote = root.optString("hardwareNote", "Nie wykryto"),
             settings = settings,
-            bestPerClass = perClassMap
+            bestPerClass = perClassMap,
+            ashShards = root.optInt("ashShards", 0),
+            bossesSlain = root.optInt("bossesSlain", 0),
+            metaRanks = metaMap,
+            introSeen = root.optBoolean("introSeen", false),
+            classMastery = masteryMap
         )
     }
 
