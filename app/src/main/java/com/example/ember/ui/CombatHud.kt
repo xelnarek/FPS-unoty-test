@@ -704,6 +704,14 @@ fun CombatHud(
                             onClick = { input.altFirePressed = true }
                         )
                     }
+                    Text(
+                        text = snap.altFireDescription,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, lineHeight = 10.sp),
+                        color = ShieldCyan.copy(alpha = 0.78f),
+                        textAlign = TextAlign.End,
+                        modifier = Modifier.width(250.dp),
+                        maxLines = 2
+                    )
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
