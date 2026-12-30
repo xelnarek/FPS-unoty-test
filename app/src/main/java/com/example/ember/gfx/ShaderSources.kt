@@ -522,16 +522,21 @@ void main() {
     vec3 col = uBaseColor * (0.16 + 0.88 * ndl) + vec3(1.05, 0.86, 0.72) * spec * 0.48 + uRimColor * rim * 1.48;
 
     // Glowing weakspot eye / core embers on upper torso/head facing forward
-    float coreSpot = smoothstep(0.22, 0.78, vLocalPos.y) * smoothstep(0.12, 0.58, vLocalPos.z + 0.22);
-    col += uRimColor * coreSpot * (0.42 + 0.48 * uTelegraph);
+    float coreSpot = smoothstep(0.18, 0.78, vLocalPos.y) * smoothstep(0.08, 0.62, vLocalPos.z + 0.28);
+    float innerCore = smoothstep(0.28, 0.72, vLocalPos.y) * smoothstep(0.22, 0.68, vLocalPos.z + 0.20);
+    float tg = clamp(uTelegraph, 0.0, 1.0);
+    float tgRamp = tg * tg;
+    col += uRimColor * coreSpot * (0.46 + 1.15 * tg);
+    col += vec3(2.85, 1.45, 0.35) * innerCore * tgRamp * 1.35;
 
     // Glowing molten magma cracks as HP drops
     float dmg = 1.0 - clamp(uHpRatio, 0.0, 1.0);
     float crackLine = smoothstep(0.62 - dmg * 0.32, 0.66 - dmg * 0.32, abs(dn - 0.5) * 2.0);
     col += vec3(2.1, 0.36, 0.08) * (1.0 - crackLine) * dmg * 1.65;
 
-    // Telegraph crimson pulse
-    col += vec3(2.35, 0.16, 0.18) * uTelegraph * (0.55 + 0.45 * rim);
+    // Escalating attack telegraph rim + core ignition
+    vec3 tgTint = mix(vec3(2.4, 0.95, 0.18), vec3(2.8, 0.16, 0.18), tg);
+    col += tgTint * tg * (0.48 + 0.85 * rim + 0.55 * coreSpot);
 
     // Status sigil rims
     if ((uStatusFlags & 2) != 0) col = mix(col, vec3(0.22, 0.72, 1.25), 0.36 * rim);
@@ -602,25 +607,26 @@ void main() {
     float rim = pow(1.0 - ndv, 2.5);
     float spec = pow(max(dot(N, H), 0.0), 56.0);
 
-    // Dark forged obsidian-steel + engraved aged gold sheen
+    // Dark forged obsidian-steel + engraved aged bronze sheen (never blown-out yellow)
     vec3 texLin = pow(max(texture(uAlbedo, vUv * 2.2).rgb, vec3(0.0001)), vec3(2.2));
-    vec3 steel = texLin * vec3(0.55, 0.44, 0.36);
+    vec3 steel = texLin * vec3(0.28, 0.22, 0.19) + vec3(0.035, 0.030, 0.038);
 
-    vec3 col = steel * (0.34 + ndl * 1.45)
-             + vec3(1.15, 0.82, 0.44) * spec * 0.65
-             + vec3(0.85, 0.24, 0.14) * rim * 0.32;
+    vec3 col = steel * (0.24 + ndl * 1.10)
+             + vec3(0.95, 0.70, 0.42) * spec * 0.52
+             + vec3(0.75, 0.24, 0.12) * rim * 0.34;
 
-    // Reactive muzzle/bell light bounce
-    col += uFlashColor * uFlashStrength * (0.58 + rim * 1.5);
+    // Reactive muzzle/bell light bounce (subtle metallic reflection, keeps silhouette crisp)
+    float flashClamp = min(uFlashStrength, 1.0);
+    col += uFlashColor * flashClamp * (0.18 + rim * 0.78);
 
     // Glowing Blood Ember veins along barrel edges
     float barrelMask = smoothstep(-0.08, -0.55, vLocalPos.z);
-    col += vec3(1.95, 0.48, 0.10) * rim * (0.28 + uBloodEmber * 1.45) * (0.45 + 0.55 * barrelMask);
+    col += vec3(1.55, 0.38, 0.08) * rim * (0.22 + uBloodEmber * 1.15) * (0.45 + 0.55 * barrelMask);
 
     // Etched ULT rune glow pulsing along top spine & barrel tip
-    float runeReady = uUltCharge >= 0.99 ? 2.15 : uUltCharge * 0.92;
-    float spineMask = smoothstep(0.02, 0.10, vLocalPos.y) * smoothstep(0.10, -0.45, vLocalPos.z);
-    col += uClassColor * runeReady * (spineMask * 0.85 + rim * barrelMask * 0.55);
+    float runeReady = uUltCharge >= 0.99 ? 1.55 : uUltCharge * 0.72;
+    float spineMask = smoothstep(0.03, 0.11, vLocalPos.y) * smoothstep(0.08, -0.45, vLocalPos.z);
+    col += uClassColor * runeReady * (spineMask * 0.78 + rim * barrelMask * 0.48);
 
     fragColor = vec4(col, 1.0);
 }
@@ -629,18 +635,35 @@ void main() {
     const val EMISSIVE_VS = """#version 300 es
 precision highp float;
 layout(location = 0) in vec3 aPos;
-uniform mat4 uMVP;
+layout(location = 1) in vec3 aNormal;
+uniform mat4 uModel;
+uniform mat4 uViewProj;
+out vec3 vWorldPos;
+out vec3 vNormal;
 void main() {
-    gl_Position = uMVP * vec4(aPos, 1.0);
+    vec4 wp = uModel * vec4(aPos, 1.0);
+    vWorldPos = wp.xyz;
+    vNormal = normalize(mat3(uModel) * aNormal);
+    gl_Position = uViewProj * wp;
 }
 """
 
     const val EMISSIVE_FS = """#version 300 es
 precision highp float;
+in vec3 vWorldPos;
+in vec3 vNormal;
 out vec4 fragColor;
+uniform vec3 uCamPos;
 uniform vec4 uColor;
 void main() {
-    fragColor = uColor;
+    vec3 N = normalize(vNormal);
+    vec3 V = normalize(uCamPos - vWorldPos);
+    float ndv = max(dot(N, V), 0.04);
+    float core = pow(ndv, 1.75);
+    float rim = pow(1.0 - ndv, 2.1);
+    vec3 innerCol = uColor.rgb * (0.68 + core * 0.78) + vec3(0.26, 0.22, 0.18) * core * core;
+    vec3 rimCol = uColor.rgb * rim * 0.85;
+    fragColor = vec4(innerCol + rimCol, uColor.a);
 }
 """
 

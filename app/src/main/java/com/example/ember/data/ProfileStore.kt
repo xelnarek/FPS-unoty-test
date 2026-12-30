@@ -4,6 +4,7 @@ import android.app.ActivityManager
 import android.content.Context
 import android.util.Base64
 import com.example.ember.model.ArenaType
+import com.example.ember.model.DifficultyTier
 import com.example.ember.model.FpsCap
 import com.example.ember.model.GameSettings
 import com.example.ember.model.MetaUpgrade
@@ -228,6 +229,7 @@ class ProfileStore(private val context: Context) {
                 put("droneVolume", s.droneVolume.toDouble())
                 put("selectedClass", s.selectedClass.name)
                 put("selectedWeaponId", s.selectedWeaponId)
+                put("difficulty", s.difficulty.name)
             })
         }.toString()
     }
@@ -292,7 +294,8 @@ class ProfileStore(private val context: Context) {
                 sfxVolume = sObj.optDouble("sfxVolume", 0.85).toFloat().coerceIn(0f, 1f),
                 droneVolume = sObj.optDouble("droneVolume", 0.55).toFloat().coerceIn(0f, 1f),
                 selectedClass = enumOr(sObj.optString("selectedClass"), PlayerClass.WANDERER),
-                selectedWeaponId = sObj.optInt("selectedWeaponId", -1).coerceIn(-1, 6)
+                selectedWeaponId = sObj.optInt("selectedWeaponId", -1).coerceIn(-1, 6),
+                difficulty = enumOr(sObj.optString("difficulty"), DifficultyTier.WANDERER)
             )
         } else {
             GameSettings()

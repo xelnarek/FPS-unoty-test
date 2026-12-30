@@ -171,6 +171,7 @@ fun EmberGameScreen() {
                 input = sim.input,
                 onSelectClass = { pc -> applySettings(profile.settings.copy(selectedClass = pc)) },
                 onSelectWeapon = { wid -> applySettings(profile.settings.copy(selectedWeaponId = wid)) },
+                onSelectDifficulty = { diff -> applySettings(profile.settings.copy(difficulty = diff)) },
                 onPlay = {
                     if (!profile.introSeen) {
                         profile = profileStore.markIntroSeen(profile)

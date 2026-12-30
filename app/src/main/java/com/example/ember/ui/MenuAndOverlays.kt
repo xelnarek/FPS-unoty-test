@@ -88,6 +88,7 @@ fun MainMenuOverlay(
     input: GameInput,
     onSelectClass: (PlayerClass) -> Unit,
     onSelectWeapon: (Int) -> Unit,
+    onSelectDifficulty: (com.example.ember.model.DifficultyTier) -> Unit = {},
     onPlay: () -> Unit,
     onPlayIntro: () -> Unit,
     onOpenCodex: () -> Unit,
@@ -217,54 +218,105 @@ fun MainMenuOverlay(
                 }
             }
 
-            // Asymmetric lower altar (portrait) OR left column altar (landscape)
-            val deckModifier = if (isWide) {
-                Modifier
-                    .widthIn(max = 460.dp)
-                    .fillMaxWidth(0.56f)
-            } else {
-                Modifier
-                    .widthIn(max = 520.dp)
-                    .fillMaxWidth()
-            }
-
-            Column(
-                modifier = deckModifier
-                    .weight(1f, fill = false)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                // Crest + monumental Ritual Gothic title
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+            // Build reusable Left (Title + Difficulty + Actions) & Right (Class + Weapon Altar) blocks
+            val titleAndActions: @Composable (Modifier) -> Unit = { mod ->
+                Column(
+                    modifier = mod,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    GothicCrest(modifier = Modifier.size(48.dp))
-                    Column {
-                        Text(
-                            text = stringResource(R.string.app_name),
-                            style = MaterialTheme.typography.displayLarge.copy(
-                                fontSize = if (isWide) 28.sp else 30.sp,
-                                letterSpacing = 4.sp
-                            ),
-                            color = EmberGold
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        GothicCrest(modifier = Modifier.size(if (isWide) 44.dp else 48.dp))
+                        Column {
+                            Text(
+                                text = stringResource(R.string.app_name),
+                                style = MaterialTheme.typography.displayLarge.copy(
+                                    fontSize = if (isWide) 26.sp else 30.sp,
+                                    letterSpacing = 3.6.sp
+                                ),
+                                color = EmberGold
+                            )
+                            Text(
+                                text = stringResource(R.string.subtitle_tagline).uppercase(),
+                                style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.8.sp),
+                                color = BellAmethystBright.copy(alpha = 0.88f)
+                            )
+                        }
+                    }
+
+                    GothicDivider(color = EmberGold)
+
+                    // Quick Difficulty Selector Pills
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        com.example.ember.model.DifficultyTier.entries.forEach { diff ->
+                            val sel = settings.difficulty == diff
+                            val dCol = Color(diff.colorHex)
+                            Surface(
+                                onClick = { onSelectDifficulty(diff) },
+                                color = if (sel) dCol.copy(alpha = 0.24f) else ObsidianGlass,
+                                shape = RoundedCornerShape(4.dp),
+                                border = BorderStroke(if (sel) 1.5.dp else 1.dp, if (sel) dCol else AshBorder),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("menu_diff_${diff.name.lowercase()}")
+                            ) {
+                                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 4.dp)) {
+                                    Text(
+                                        text = diff.title.uppercase(),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontSize = 10.sp,
+                                            fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium
+                                        ),
+                                        color = if (sel) dCol else BoneText.copy(alpha = 0.78f)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    GothicRitualButton(
+                        text = stringResource(R.string.menu_play),
+                        tag = "play_button",
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = onPlay
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        GothicSecondaryButton(
+                            text = stringResource(R.string.menu_codex),
+                            accent = BellAmethystBright,
+                            tag = "codex_button",
+                            modifier = Modifier.weight(1f),
+                            onClick = onOpenCodex
                         )
-                        Text(
-                            text = stringResource(R.string.subtitle_tagline).uppercase(),
-                            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 2.sp),
-                            color = BellAmethystBright.copy(alpha = 0.88f)
+                        GothicSecondaryButton(
+                            text = stringResource(R.string.menu_options),
+                            accent = EmberCopper,
+                            tag = "options_button",
+                            modifier = Modifier.weight(1f),
+                            onClick = onOpenOptions
                         )
                     }
                 }
+            }
 
-                GothicDivider(color = EmberGold)
-
-                // Ornamental Class + Portrait + Weapon Altar
+            val altarCard: @Composable (Modifier) -> Unit = { mod ->
                 GothicPanel(
                     topAccent = Color(pc.colorHex),
                     bottomAccent = Color(activeWep.colorHex),
                     contentPadding = 0.dp,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = mod
                 ) {
                     Box(modifier = Modifier.fillMaxWidth()) {
                         EmberArtImage(
@@ -492,34 +544,42 @@ fun MainMenuOverlay(
                         }
                     }
                 }
+            }
 
-                // Primary ritual CTA
-                GothicRitualButton(
-                    text = stringResource(R.string.menu_play),
-                    tag = "play_button",
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = onPlay
-                )
-
-                // Secondary actions
+            if (isWide) {
+                // Landscape 2-column altar leaving the center 3D Cathedral dramatic & open
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Bottom
                 ) {
-                    GothicSecondaryButton(
-                        text = stringResource(R.string.menu_codex),
-                        accent = BellAmethystBright,
-                        tag = "codex_button",
-                        modifier = Modifier.weight(1f),
-                        onClick = onOpenCodex
+                    titleAndActions(
+                        Modifier
+                            .widthIn(max = 310.dp)
+                            .fillMaxWidth(0.38f)
+                            .verticalScroll(rememberScrollState())
                     )
-                    GothicSecondaryButton(
-                        text = stringResource(R.string.menu_options),
-                        accent = EmberCopper,
-                        tag = "options_button",
-                        modifier = Modifier.weight(1f),
-                        onClick = onOpenOptions
+                    Spacer(modifier = Modifier.weight(1f))
+                    altarCard(
+                        Modifier
+                            .widthIn(max = 420.dp)
+                            .fillMaxWidth(0.50f)
+                            .verticalScroll(rememberScrollState())
                     )
+                }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .widthIn(max = 520.dp)
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    altarCard(Modifier.fillMaxWidth())
+                    titleAndActions(Modifier.fillMaxWidth())
                 }
             }
         }
@@ -600,16 +660,16 @@ private fun InstructionsDialogOverlay(onClose: () -> Unit) {
                         title = "3. ZAAWANSOWANE MECHANIKI WALKI",
                         accent = ThreatCrimson,
                         body = "• IDEALNY ZRYW: Zryw tuż przed szarżą lub pociskiem uruchamia spowolnienie czasu i ładuje +25% ULT.\n" +
-                            "• PAROWANIE DZWONEM: Uderz w Dzwon (Q), gdy wrogie pociski są blisko – odbijesz je z obrażeniami krytycznymi!\n" +
-                            "• MIAŻDŻĄCY ZRYW: Użyj Zrywu w powietrzu, aby runąć na bazalt falą uderzeniową.\n" +
-                            "• CZUŁE PUNKTY: Strzały w rdzeń/głowę zadają ZŁOTE trafienia krytyczne."
+                            "• PAROWANIE I ZESTRZELIWUJĄCE KULE: Uderz w Dzwon (Q), by odbić pociski, lub zestrzeliwuj wielkie kule bossów dla +2% ULT.\n" +
+                            "• SIGILE I TELEGRY: Paski HP elit i bossów pojawiają się, gdy wróg jest ranny lub na celowniku. Rosnący pierścień i rozbłysk rdzenia sygnalizują atak!\n" +
+                            "• KONTRAKTY FALI: Wypełniaj mini-cele każdej fali, aby zdobyć +12 Odłamków Popiołu, tarczę i XP."
                     )
                     GuideSection(
                         title = "4. ROGUELIKE, ARTEFAKTY I MINI-BOSSY",
                         accent = BellAmethystBright,
-                        body = "• 7 BRONI I 7 KLAS: Możesz dowolnie łączyć klasę z wybraną bronią w menu głównym.\n" +
+                        body = "• 7 BRONI I 7 KLAS: Możesz dowolnie łączyć klasę z wybraną bronią oraz poziomem trudności (Łagodny / Normalny / Otchłań).\n" +
                             "• ARTEFAKTY I OŁTARZE: Co kilka fal na arenie pojawiają się Kapliczki. Zbieraj Artefakty po Mini-Bossach (Herold, Matka Pająków, Arcyinkwizytor) i Archonie.\n" +
-                            "• PRZELOSOWANIE I RZADKOŚĆ: Przy wyborze perków możesz użyć PRZELOSUJ (2× na bieg), by szukać Epickich i Przeklętych kart oraz Synergii.\n" +
+                            "• PRZELOSOWANIE I RZADKOŚĆ: Używaj PRZELOSUJ, by szukać Epickich i Przeklętych kart oraz Synergii. Każde 2 ewolucje wzmacniają broń (I–IV).\n" +
                             "• BESTIARIUSZ (13 STWORZEŃ): Zabójstwa trwale odblokowują progi bonusów i Odłamki Popiołu."
                     )
                 }
@@ -870,12 +930,18 @@ fun ResultCardOverlay(
                     ),
                     color = BoneText
                 )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     BadgeChip(deltaText, if (result.isNewPb) EmberGold else AshText)
                     BadgeChip("+${result.ashShardsEarned} ✦ POPIOŁU", BellAmethystBright)
+                    if (result.difficultyTitle.isNotBlank()) {
+                        BadgeChip(result.difficultyTitle.uppercase(), EmberCopper)
+                    }
+                    if (result.contractsCompleted > 0) {
+                        BadgeChip("KONTRAKTY: ${result.contractsCompleted}", ShieldCyan)
+                    }
                 }
 
                 if (result.newBestiaryTiers.isNotEmpty()) {

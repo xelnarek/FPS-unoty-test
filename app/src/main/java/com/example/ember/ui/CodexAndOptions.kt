@@ -676,6 +676,45 @@ fun OptionsOverlay(
                     }
 
                     1 -> {
+                        SectionLabel("POZIOM TRUDNOŚCI")
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            com.example.ember.model.DifficultyTier.entries.forEach { diff ->
+                                val sel = settings.difficulty == diff
+                                val dCol = Color(diff.colorHex)
+                                Surface(
+                                    onClick = { onUpdateSettings(settings.copy(difficulty = diff)) },
+                                    color = if (sel) dCol.copy(alpha = 0.22f) else ObsidianSurface,
+                                    shape = RoundedCornerShape(6.dp),
+                                    border = BorderStroke(if (sel) 1.5.dp else 1.dp, if (sel) dCol else AshBorder),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("opt_diff_${diff.name.lowercase()}")
+                                ) {
+                                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 4.dp)) {
+                                        Text(
+                                            text = diff.title.uppercase(),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
+                                                fontSize = 10.sp
+                                            ),
+                                            color = if (sel) dCol else BoneText.copy(alpha = 0.8f)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Text(
+                            text = settings.difficulty.subtitle,
+                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.sp),
+                            color = AshText
+                        )
+
                         IconToggleRow(Icons.Outlined.Vibration, stringResource(R.string.opt_reduced_shake), settings.reducedShake, "toggle_shake") {
                             onUpdateSettings(settings.copy(reducedShake = it))
                         }

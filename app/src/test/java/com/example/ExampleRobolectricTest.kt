@@ -33,7 +33,8 @@ class ExampleRobolectricTest {
             settings = GameSettings(
                 selectedClass = PlayerClass.CANTOR,
                 selectedWeaponId = WeaponDef.BLOOD_MORTAR.id,
-                narratorEnabled = false
+                narratorEnabled = false,
+                difficulty = com.example.ember.model.DifficultyTier.ABYSSAL
             ),
             ashShards = 250
         )
@@ -42,6 +43,7 @@ class ExampleRobolectricTest {
         assertEquals(PlayerClass.CANTOR, imported.settings.selectedClass)
         assertEquals(WeaponDef.BLOOD_MORTAR.id, imported.settings.selectedWeaponId)
         assertEquals(false, imported.settings.narratorEnabled)
+        assertEquals(com.example.ember.model.DifficultyTier.ABYSSAL, imported.settings.difficulty)
         assertEquals(250, imported.ashShards)
     }
 }

@@ -82,4 +82,29 @@ class ExampleUnitTest {
         repeat(40) { sim.step(1f / 30f) }
         assertTrue("Expected critical health intensity to decay after healing", sim.criticalHealthIntensity < 0.25f)
     }
+
+    @Test
+    fun difficultySpawnsContractsAndBannerResetWorkCleanly() {
+        assertEquals(3, com.example.ember.model.DifficultyTier.entries.size)
+        assertEquals(9, com.example.ember.model.MetaUpgrade.entries.size)
+
+        val sim = GameSimulation(audio = AudioEngine3D(), onRunFinished = {})
+        sim.settings = sim.settings.copy(difficulty = com.example.ember.model.DifficultyTier.ACOLYTE)
+        sim.startRun(instant = true)
+
+        assertTrue("Expected spawn grace invulnerability", sim.invulnTimer >= 1.5f)
+        val snap = sim.buildSnapshot(60, hdrActive = true)
+        assertEquals("", snap.narratorLine)
+        assertEquals("", snap.subtitleText)
+        assertEquals("Łagodny", snap.difficultyLabel)
+        assertTrue("Expected active wave contract label", snap.contractText.startsWith("KONTRAKT:"))
+        assertEquals(1, snap.runWeaponLevel)
+
+        // All opening enemies must spawn safely far from player
+        for (i in 0 until GameSimulation.MAX_ENEMIES) {
+            if (!sim.eActive[i]) continue
+            val d = kotlin.math.hypot(sim.eX[i] - sim.px, sim.eZ[i] - sim.pz)
+            assertTrue("Expected opening enemy distance >= 14f, got $d", d >= 14f)
+        }
+    }
 }

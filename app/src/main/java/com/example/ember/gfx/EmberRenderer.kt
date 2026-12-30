@@ -384,14 +384,39 @@ class EmberRenderer(
                         )
                     }
                 }
-                markers = ArrayList(8)
+                markers = ArrayList(12)
+                val camFwdX = -kotlin.math.sin(sim.camYaw) * kotlin.math.cos(sim.camPitch)
+                val camFwdY = kotlin.math.sin(sim.camPitch)
+                val camFwdZ = -kotlin.math.cos(sim.camYaw) * kotlin.math.cos(sim.camPitch)
                 for (i in 0 until GameSimulation.MAX_ENEMIES) {
                     if (!sim.eActive[i] || sim.eDissolve[i] > 0f) continue
-                    val isBoss = sim.eKind[i] == EnemyKind.ARCHON.id
                     val kindObj = EnemyKind.entries.getOrElse(sim.eKind[i]) { EnemyKind.SQUID }
-                    val isElite = (sim.eElite[i] != 0 || kindObj.isMiniBoss) && !isBoss
-                    val telegraphing = sim.eTelegraph[i] > 0.35f
-                    if (!isElite && !telegraphing) continue
+                    val isBoss = kindObj.isBoss
+                    val isMiniBoss = kindObj.isMiniBoss
+                    val isElite = (sim.eElite[i] != 0) && !isBoss && !isMiniBoss
+                    val isHighTier = isBoss || isMiniBoss || isElite
+                    val hpRatio = (sim.eHp[i] / max(1f, sim.eMaxHp[i])).coerceIn(0f, 1f)
+                    val isDamaged = hpRatio < 0.999f
+                    val tgProgress = sim.eTelegraph[i].coerceIn(0f, 1f)
+                    val telegraphing = tgProgress > 0.08f
+
+                    // Determine if player is actively aiming near this enemy
+                    var isTargeted = false
+                    if (isHighTier && !isDamaged) {
+                        val vx = sim.eX[i] - sim.camX
+                        val vy = sim.eY[i] - sim.camY
+                        val vz = sim.eZ[i] - sim.camZ
+                        val dist = kotlin.math.sqrt(vx * vx + vy * vy + vz * vz)
+                        if (dist > 0.01f && dist < 38f) {
+                            val dot = (vx * camFwdX + vy * camFwdY + vz * camFwdZ) / dist
+                            val aimCone = if (isBoss) 0.86f else if (isMiniBoss) 0.89f else 0.92f
+                            isTargeted = dot >= aimCone
+                        }
+                    }
+
+                    val showHpBar = isHighTier && (isDamaged || isTargeted)
+                    if (!showHpBar && !telegraphing) continue
+
                     val topOffset = when (kindObj) {
                         EnemyKind.SQUID -> 1.85f
                         EnemyKind.SPIDER -> 1.25f
@@ -402,25 +427,38 @@ class EmberRenderer(
                         EnemyKind.LEECH -> 1.15f
                         EnemyKind.SERAPH -> 2.25f
                         EnemyKind.SENTINEL -> 1.85f
-                        EnemyKind.HERALD -> 2.95f
-                        EnemyKind.MATRIARCH -> 2.45f
-                        EnemyKind.INQUISITOR -> 3.05f
-                        EnemyKind.ARCHON -> 3.8f
+                        EnemyKind.HERALD -> 3.05f
+                        EnemyKind.MATRIARCH -> 2.55f
+                        EnemyKind.INQUISITOR -> 3.15f
+                        EnemyKind.ARCHON -> 3.95f
                     }
                     if (projectWorldToScreen(sim.eX[i], sim.eY[i] + topOffset, sim.eZ[i])) {
                         val affix = EliteAffix.entries.getOrElse(sim.eElite[i]) { EliteAffix.NONE }
-                        val label = if (kindObj.isMiniBoss) kindObj.title.uppercase() else affix.label
-                        val colHex = if (kindObj.isMiniBoss) 0xFFFFB703 else affix.colorHex
+                        val label = when {
+                            isBoss -> "ARCHON"
+                            isMiniBoss -> kindObj.title.uppercase()
+                            else -> affix.label
+                        }
+                        val colHex = when {
+                            isBoss -> if (sim.eBossPhase[i] == 2) 0xFFE83340 else 0xFFFFC86B
+                            isMiniBoss -> 0xFFFFB703
+                            else -> affix.colorHex
+                        }
                         markers.add(
                             EnemyMarkerHud(
                                 xNorm = projOutX,
                                 yNorm = projOutY,
-                                hpRatio = (sim.eHp[i] / max(1f, sim.eMaxHp[i])).coerceIn(0f, 1f),
+                                hpRatio = hpRatio,
                                 isElite = isElite,
+                                isMiniBoss = isMiniBoss,
                                 isBoss = isBoss,
+                                showHpBar = showHpBar,
+                                affixOrdinal = affix.ordinal,
                                 affixLabel = label,
                                 affixColorHex = colHex,
-                                telegraphing = telegraphing
+                                telegraphing = telegraphing,
+                                telegraphProgress = tgProgress,
+                                bossPhase = sim.eBossPhase[i]
                             )
                         )
                     }
@@ -744,12 +782,13 @@ class EmberRenderer(
             }
         }
 
-        // Dark patinated Cathedral Bell overhead with subtle molten readiness rim (never a bright lavender blob!)
+        // Dark patinated Cathedral Bell high overhead with subtle molten readiness rim
         val bellSwing = sin(sim.menuOrbitTime * 1.1f) * 4.5f + (1f - sim.bellCharge) * sin(sim.menuOrbitTime * 14f) * 12f
         val bellGlow = if (sim.bellCharge >= 0.99f) 0.55f + 0.35f * sin(sim.menuOrbitTime * 3f) else 0.10f
         Matrix.setIdentityM(modelM, 0)
-        Matrix.translateM(modelM, 0, 0f, if (isCathedral) 12.6f else 11.4f, 0f)
+        Matrix.translateM(modelM, 0, 0f, if (isCathedral) 15.2f else 14.2f, 0f)
         Matrix.rotateM(modelM, 0, bellSwing, 0f, 0f, 1f)
+        Matrix.scaleM(modelM, 0, 0.72f, 0.72f, 0.72f)
         GLES30.glUniformMatrix4fv(ar.loc("uModel"), 1, false, modelM, 0)
         GLES30.glUniform1f(ar.loc("uSwayAmount"), 0f)
         GLES30.glUniform3f(ar.loc("uTint"), 0.42f, 0.30f, 0.22f)
@@ -915,7 +954,9 @@ class EmberRenderer(
         val em = progEmissive ?: return
         val lib = meshes ?: return
         em.use()
-        val locMvp = em.loc("uMVP")
+        GLES30.glUniformMatrix4fv(em.loc("uViewProj"), 1, false, viewProjM, 0)
+        GLES30.glUniform3f(em.loc("uCamPos"), sim.camX, sim.camY, sim.camZ)
+        val locModel = em.loc("uModel")
         val locCol = em.loc("uColor")
 
         // Copper / Gold HDR XP Gems
@@ -928,12 +969,10 @@ class EmberRenderer(
             if (sim.gValue[i] == 99) {
                 // Radiant Crimson Blood Vitality Orb
                 Matrix.scaleM(modelM, 0, 1.35f, 1.35f, 1.35f)
-                Matrix.multiplyMM(mvpM, 0, viewProjM, 0, modelM, 0)
-                GLES30.glUniformMatrix4fv(locMvp, 1, false, mvpM, 0)
+                GLES30.glUniformMatrix4fv(locModel, 1, false, modelM, 0)
                 GLES30.glUniform4f(locCol, 2.25f, 0.25f, 0.35f, 1f)
             } else {
-                Matrix.multiplyMM(mvpM, 0, viewProjM, 0, modelM, 0)
-                GLES30.glUniformMatrix4fv(locMvp, 1, false, mvpM, 0)
+                GLES30.glUniformMatrix4fv(locModel, 1, false, modelM, 0)
                 val boost = if (sim.gValue[i] > 1) 1.95f else 1.48f
                 GLES30.glUniform4f(locCol, 1.0f * boost, 0.72f * boost, 0.22f * boost, 1f)
             }
@@ -948,8 +987,7 @@ class EmberRenderer(
             Matrix.translateM(modelM, 0, sim.relX[i], bob, sim.relZ[i])
             Matrix.rotateM(modelM, 0, sim.menuOrbitTime * 95f + i * 45f, 0f, 1f, 0f)
             Matrix.scaleM(modelM, 0, 1.85f, 1.85f, 1.85f)
-            Matrix.multiplyMM(mvpM, 0, viewProjM, 0, modelM, 0)
-            GLES30.glUniformMatrix4fv(locMvp, 1, false, mvpM, 0)
+            GLES30.glUniformMatrix4fv(locModel, 1, false, modelM, 0)
             when (sim.relKind[i]) {
                 0 -> GLES30.glUniform4f(locCol, 2.5f, 1.35f, 0.25f, 1f) // Fury (Gold-Ember)
                 1 -> GLES30.glUniform4f(locCol, 2.6f, 0.28f, 0.35f, 1f) // Blood (Crimson)
@@ -958,17 +996,21 @@ class EmberRenderer(
             lib.gem.draw()
         }
 
-        // High-contrast HDR Projectiles
+        // High-contrast 3D-shaded Energy Projectiles
         for (i in 0 until GameSimulation.MAX_PROJ) {
             if (!sim.pActive[i]) continue
             Matrix.setIdentityM(modelM, 0)
             Matrix.translateM(modelM, 0, sim.pX[i], sim.pY[i], sim.pZ[i])
             val s = sim.pRadius[i]
-            Matrix.scaleM(modelM, 0, s, s, s)
-            Matrix.multiplyMM(mvpM, 0, viewProjM, 0, modelM, 0)
-            GLES30.glUniformMatrix4fv(locMvp, 1, false, mvpM, 0)
+            if (sim.pFriendly[i]) {
+                Matrix.rotateM(modelM, 0, sim.menuOrbitTime * 220f + i * 31f, 0f, 1f, 0f)
+                Matrix.scaleM(modelM, 0, s * 0.72f, s * 0.72f, s * 1.15f)
+            } else {
+                Matrix.scaleM(modelM, 0, s, s, s)
+            }
+            GLES30.glUniformMatrix4fv(locModel, 1, false, modelM, 0)
             GLES30.glUniform4f(locCol, sim.pColorR[i], sim.pColorG[i], sim.pColorB[i], 1f)
-            lib.sphere.draw()
+            if (sim.pFriendly[i]) lib.gem.draw() else lib.sphere.draw()
         }
     }
 
@@ -976,7 +1018,9 @@ class EmberRenderer(
         val em = progEmissive ?: return
         val lib = meshes ?: return
         em.use()
-        val locMvp = em.loc("uMVP")
+        GLES30.glUniformMatrix4fv(em.loc("uViewProj"), 1, false, viewProjM, 0)
+        GLES30.glUniform3f(em.loc("uCamPos"), sim.camX, sim.camY, sim.camZ)
+        val locModel = em.loc("uModel")
         val locCol = em.loc("uColor")
 
         val cap = currentPreset.maxParticles
@@ -987,8 +1031,7 @@ class EmberRenderer(
             Matrix.setIdentityM(modelM, 0)
             Matrix.translateM(modelM, 0, sim.ptX[i], sim.ptY[i], sim.ptZ[i])
             Matrix.scaleM(modelM, 0, s, s, s)
-            Matrix.multiplyMM(mvpM, 0, viewProjM, 0, modelM, 0)
-            GLES30.glUniformMatrix4fv(locMvp, 1, false, mvpM, 0)
+            GLES30.glUniformMatrix4fv(locModel, 1, false, modelM, 0)
             GLES30.glUniform4f(locCol, sim.ptR[i] * ratio, sim.ptG[i] * ratio, sim.ptB[i] * ratio, 1f)
             lib.gem.draw()
         }
@@ -1024,11 +1067,11 @@ class EmberRenderer(
         GLES30.glClear(GLES30.GL_DEPTH_BUFFER_BIT)
         val isPortrait = aspect < 0.85f
         val fov = 62f
-        val wx = if (isPortrait) 0.22f else 0.38f
-        val wy = if (isPortrait) -0.32f else -0.31f
-        val wz = if (isPortrait) -0.70f else -0.74f
-        val wScale = if (isPortrait) 0.50f else 0.58f
-        val yawDeg = if (isPortrait) 10f else -5f
+        val wx = if (isPortrait) 0.22f else 0.42f
+        val wy = if (isPortrait) -0.32f else -0.35f
+        val wz = if (isPortrait) -0.70f else -0.78f
+        val wScale = if (isPortrait) 0.46f else 0.46f
+        val yawDeg = if (isPortrait) 10f else -6f
         Matrix.perspectiveM(projM, 0, fov, aspect, 0.05f, 10f)
         wp.use()
         Matrix.setIdentityM(modelM, 0)

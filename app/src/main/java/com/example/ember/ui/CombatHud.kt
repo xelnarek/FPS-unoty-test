@@ -226,7 +226,12 @@ fun CombatHud(
                 }
             }
     ) {
-        val uiScale = (min(maxWidth.value, maxHeight.value) / 390f).coerceIn(0.84f, 1.16f)
+        val isLandscape = maxWidth > maxHeight
+        val uiScale = if (isLandscape) {
+            (min(maxWidth.value, maxHeight.value) / 415f).coerceIn(0.78f, 1.02f)
+        } else {
+            (min(maxWidth.value, maxHeight.value) / 390f).coerceIn(0.84f, 1.16f)
+        }
 
         // Full-screen look pad behind controls (supports Touch drag AND Windows Mouse look + LMB fire + RMB alt-fire + MMB dash)
         Box(
@@ -372,38 +377,168 @@ fun CombatHud(
 
             val nativeCanvas = drawContext.canvas.nativeCanvas
 
-            // Projected Elite HP bars & pulsing attack telegraph sigils
+            // Contextual Boss / Mini-Boss / Elite overhead HP bars, tier-distinct glowing sigils & expanding attack telegraphs
             if (snap.enemyMarkers.isNotEmpty()) {
-                val barW = 58.dp.toPx()
-                val barH = 5.5.dp.toPx()
-                val sigilPulse = 0.72f + 0.28f * sin(snap.timeSec * 20f)
+                val sigilPulse = 0.78f + 0.22f * sin(snap.timeSec * 20f)
+                val px1 = 1.dp.toPx()
                 for (m in snap.enemyMarkers) {
                     val mx = m.xNorm * w
                     val my = m.yNorm * h
-                    if (mx < -40f || mx > w + 40f || my < -40f || my > h + 40f) continue
-                    if (m.isElite) {
+                    if (mx < -60f || mx > w + 60f || my < -60f || my > h + 60f) continue
+
+                    val tierCol = if (m.affixColorHex != 0L) Color(m.affixColorHex) else ThreatCrimson
+                    var topAnchorY = my
+
+                    if (m.showHpBar) {
+                        val barW = when {
+                            m.isBoss -> 100.dp.toPx()
+                            m.isMiniBoss -> 76.dp.toPx()
+                            else -> 58.dp.toPx()
+                        }
+                        val barH = when {
+                            m.isBoss -> 8.5.dp.toPx()
+                            m.isMiniBoss -> 6.5.dp.toPx()
+                            else -> 5.5.dp.toPx()
+                        }
                         val left = mx - barW * 0.5f
                         val top = my - barH * 0.5f
-                        val affixCol = if (m.affixColorHex != 0L) Color(m.affixColorHex) else ThreatCrimson
-                        drawRect(HudObsidianDark, topLeft = Offset(left - 1.dp.toPx(), top - 1.dp.toPx()), size = Size(barW + 2.dp.toPx(), barH + 2.dp.toPx()))
-                        drawRect(ThreatCrimson, topLeft = Offset(left, top), size = Size(barW * m.hpRatio.coerceIn(0f, 1f), barH))
-                        drawRect(affixCol.copy(alpha = 0.88f), topLeft = Offset(left - 1.dp.toPx(), top - 1.dp.toPx()), size = Size(barW + 2.dp.toPx(), barH + 2.dp.toPx()), style = Stroke(width = 1.dp.toPx()))
-                        if (m.affixLabel.isNotEmpty()) {
-                            labelPaint.textSize = 9.5.dp.toPx()
-                            labelPaint.color = android.graphics.Color.BLACK
-                            nativeCanvas.drawText(m.affixLabel.uppercase(), mx + 1f, top - 3.dp.toPx() + 1f, labelPaint)
-                            labelPaint.color = affixCol.toArgb()
-                            nativeCanvas.drawText(m.affixLabel.uppercase(), mx, top - 3.dp.toPx(), labelPaint)
+
+                        // Multi-pass soft outer glow halo behind the obsidian frame
+                        drawRect(
+                            color = tierCol.copy(alpha = 0.20f),
+                            topLeft = Offset(left - 4f * px1, top - 3f * px1),
+                            size = Size(barW + 8f * px1, barH + 6f * px1)
+                        )
+                        drawRect(
+                            color = HudObsidianDark,
+                            topLeft = Offset(left - 1.5f * px1, top - 1.5f * px1),
+                            size = Size(barW + 3f * px1, barH + 3f * px1)
+                        )
+                        val fillRatio = m.hpRatio.coerceIn(0f, 1f)
+                        val fillBrush = when {
+                            m.isBoss && m.bossPhase == 2 -> Brush.horizontalGradient(
+                                listOf(Color(0xFF6B0812), ThreatCrimson, Color(0xFFFF7A45))
+                            )
+                            m.isBoss -> Brush.horizontalGradient(
+                                listOf(Color(0xFF5E0D1B), ThreatCrimson, EmberGold)
+                            )
+                            m.isMiniBoss -> Brush.horizontalGradient(
+                                listOf(ThreatCrimson, EmberCopper, EmberGold)
+                            )
+                            else -> Brush.horizontalGradient(
+                                listOf(tierCol.copy(alpha = 0.78f), tierCol)
+                            )
                         }
+                        drawRect(
+                            brush = fillBrush,
+                            topLeft = Offset(left, top),
+                            size = Size(barW * fillRatio, barH)
+                        )
+                        // Sharp border frame
+                        drawRect(
+                            color = tierCol.copy(alpha = 0.94f),
+                            topLeft = Offset(left - 1.2f * px1, top - 1.2f * px1),
+                            size = Size(barW + 2.4f * px1, barH + 2.4f * px1),
+                            style = Stroke(width = if (m.isBoss) 1.5f * px1 else 1.1f * px1)
+                        )
+                        // Archon Boss 50% phase threshold diamond notch
+                        if (m.isBoss) {
+                            val midX = mx
+                            val midY = top + barH * 0.5f
+                            val nw = 3.2f * px1
+                            val nh = barH * 0.85f
+                            val notch = Path().apply {
+                                moveTo(midX, midY - nh)
+                                lineTo(midX + nw, midY)
+                                lineTo(midX, midY + nh)
+                                lineTo(midX - nw, midY)
+                                close()
+                            }
+                            drawPath(notch, color = BoneText.copy(alpha = 0.92f))
+                        }
+
+                        // Name / Affix label above bar
+                        var labelBottomY = top - 3.5f * px1
+                        if (m.affixLabel.isNotEmpty()) {
+                            val tSize = when {
+                                m.isBoss -> 10.5f * px1
+                                m.isMiniBoss -> 9.5f * px1
+                                else -> 8.8f * px1
+                            }
+                            labelPaint.textSize = tSize
+                            labelPaint.color = android.graphics.Color.BLACK
+                            nativeCanvas.drawText(m.affixLabel.uppercase(), mx + 1f, labelBottomY + 1f, labelPaint)
+                            labelPaint.color = tierCol.toArgb()
+                            nativeCanvas.drawText(m.affixLabel.uppercase(), mx, labelBottomY, labelPaint)
+                            labelBottomY -= tSize + 1.5f * px1
+                        }
+
+                        // Tier-distinct glowing sigil floating above the label
+                        val sigilCy = labelBottomY - 6.5f * px1
+                        drawThreatSigil(
+                            cx = mx,
+                            cy = sigilCy,
+                            isBoss = m.isBoss,
+                            isMiniBoss = m.isMiniBoss,
+                            affixOrdinal = m.affixOrdinal,
+                            color = tierCol,
+                            pulse = sigilPulse,
+                            px = px1
+                        )
+                        topAnchorY = sigilCy - 14f * px1
                     }
+
+                    // Multi-stage Attack Telegraph Indicator: expanding charge ring + warning rune
                     if (m.telegraphing) {
-                        val sy = if (m.isElite) my - 19.dp.toPx() else my - 8.dp.toPx()
-                        val sr = 9.dp.toPx() * sigilPulse
-                        drawCircle(Color.Black.copy(alpha = 0.72f), radius = sr + 1.5.dp.toPx(), center = Offset(mx, sy))
-                        drawCircle(ThreatCrimson.copy(alpha = 0.92f), radius = sr, center = Offset(mx, sy), style = Stroke(width = 2.dp.toPx()))
-                        labelPaint.textSize = 11.5.dp.toPx()
-                        labelPaint.color = EmberGold.toArgb()
-                        nativeCanvas.drawText("!", mx, sy + 4.dp.toPx(), labelPaint)
+                        val tg = m.telegraphProgress.coerceIn(0f, 1f)
+                        val sy = if (m.showHpBar) topAnchorY - 8f * px1 else my - 10f * px1
+                        val baseR = (7.5f + tg * 6.5f) * px1
+                        val outerR = baseR + (1f - tg) * 8.5f * px1
+                        val warnCol = if (tg > 0.65f) ThreatCrimson else Color(0xFFFFB703)
+
+                        // Soft radial glow behind warning rune
+                        drawCircle(
+                            color = warnCol.copy(alpha = 0.22f + tg * 0.26f),
+                            radius = baseR + 4f * px1,
+                            center = Offset(mx, sy)
+                        )
+                        // Expanding outer shock ring contracting/pulsing toward release
+                        drawCircle(
+                            color = warnCol.copy(alpha = (0.35f + tg * 0.55f) * (1f - tg * 0.3f)),
+                            radius = outerR,
+                            center = Offset(mx, sy),
+                            style = Stroke(width = 1.4f * px1)
+                        )
+                        // Dark ring backing + sweeping charge arc (0° -> 360° * tg)
+                        drawCircle(
+                            color = Color.Black.copy(alpha = 0.78f),
+                            radius = baseR,
+                            center = Offset(mx, sy)
+                        )
+                        drawArc(
+                            color = warnCol.copy(alpha = 0.96f),
+                            startAngle = -90f,
+                            sweepAngle = 360f * tg,
+                            useCenter = false,
+                            topLeft = Offset(mx - baseR, sy - baseR),
+                            size = Size(baseR * 2f, baseR * 2f),
+                            style = Stroke(width = 2.6f * px1, cap = StrokeCap.Round)
+                        )
+                        // Inner warning diamond rune + exclamation mark
+                        val dR = 6.2f * px1 * sigilPulse
+                        val rune = Path().apply {
+                            moveTo(mx, sy - dR)
+                            lineTo(mx + dR, sy)
+                            lineTo(mx, sy + dR)
+                            lineTo(mx - dR, sy)
+                            close()
+                        }
+                        drawPath(rune, color = warnCol.copy(alpha = 0.90f), style = Stroke(width = 1.2f * px1))
+                        labelPaint.textSize = (10.5f + tg * 2.5f) * px1
+                        labelPaint.color = android.graphics.Color.BLACK
+                        nativeCanvas.drawText("!", mx + 1f, sy + 4f * px1 + 1f, labelPaint)
+                        labelPaint.color = if (tg > 0.7f) BoneText.toArgb() else EmberGold.toArgb()
+                        nativeCanvas.drawText("!", mx, sy + 4f * px1, labelPaint)
                     }
                 }
             }
@@ -561,19 +696,72 @@ fun CombatHud(
                             )
                         }
 
-                        if (snap.runMutatorBadge.isNotEmpty() || snap.activeSynergies.isNotEmpty() || snap.activePacts.isNotEmpty() || snap.activeArtifacts.isNotEmpty()) {
+                        if (snap.difficultyLabel.isNotEmpty() || snap.runWeaponLevel > 1 || snap.runMutatorBadge.isNotEmpty() || snap.activeSynergies.isNotEmpty() || snap.activePacts.isNotEmpty() || snap.activeArtifacts.isNotEmpty()) {
                             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                if (snap.difficultyLabel.isNotEmpty()) {
+                                    BadgeChip(snap.difficultyLabel.uppercase(), EmberCopper)
+                                }
+                                if (snap.runWeaponLevel > 1) {
+                                    val roman = when (snap.runWeaponLevel) {
+                                        2 -> "II"
+                                        3 -> "III"
+                                        else -> "IV"
+                                    }
+                                    BadgeChip("BR. $roman", EmberGold)
+                                }
                                 if (snap.runMutatorBadge.isNotEmpty()) {
                                     BadgeChip(snap.runMutatorBadge, BellAmethystBright)
                                 }
                                 if (snap.activeArtifacts.isNotEmpty()) {
                                     BadgeChip("❖ ${snap.activeArtifacts.size}", ShieldCyan)
                                 }
-                                snap.activeSynergies.take(2).forEach {
+                                snap.activeSynergies.take(1).forEach {
                                     BadgeChip("★ $it", EmberGold)
                                 }
                                 snap.activePacts.take(1).forEach {
                                     BadgeChip(it, ThreatCrimson)
+                                }
+                            }
+                        }
+
+                        // Compact Wave Contract Tracker
+                        if (snap.contractText.isNotEmpty()) {
+                            Surface(
+                                color = HudObsidianDark.copy(alpha = 0.86f),
+                                shape = RoundedCornerShape(4.dp),
+                                border = BorderStroke(
+                                    0.8.dp,
+                                    if (snap.contractProgress >= 1f) EmberGold else ShieldCyan.copy(alpha = 0.55f)
+                                )
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = snap.contractText,
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontSize = 8.5.sp,
+                                            fontWeight = FontWeight.Bold
+                                        ),
+                                        color = if (snap.contractProgress >= 1f) EmberGold else ShieldCyan
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .width(120.dp)
+                                            .height(2.5.dp)
+                                            .background(Color.White.copy(alpha = 0.14f), RoundedCornerShape(2.dp))
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxHeight()
+                                                .fillMaxWidth(snap.contractProgress.coerceIn(0f, 1f))
+                                                .background(
+                                                    if (snap.contractProgress >= 1f) EmberGold else ShieldCyan,
+                                                    RoundedCornerShape(2.dp)
+                                                )
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -743,94 +931,94 @@ fun CombatHud(
                         }
                     }
                 }
-            }
-
-            // Engraved Ritual Subtitles, Shrine Prompt & Offline Narrator Chronicle
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = snap.shrinePrompt.isNotEmpty(),
-                    enter = fadeIn(),
-                    exit = fadeOut()
+                // Top-anchored Ritual Subtitles, Shrine Prompt & Narrator Chronicle (never blocks crosshair!)
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Surface(
-                        color = HudObsidianDark,
-                        shape = chamferShape(10f),
-                        border = BorderStroke(1.2.dp, ShieldCyan)
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = snap.shrinePrompt.isNotEmpty(),
+                        enter = fadeIn(),
+                        exit = fadeOut()
                     ) {
-                        Text(
-                            text = "❖  ${snap.shrinePrompt}  ❖",
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                letterSpacing = 1.2.sp,
-                                fontWeight = FontWeight.Bold
-                            ),
-                            color = ShieldCyan,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
-                        )
-                    }
-                }
-
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = snap.subtitleAlpha > 0.05f && snap.subtitleText.isNotEmpty(),
-                    enter = fadeIn(),
-                    exit = fadeOut()
-                ) {
-                    Surface(
-                        color = HudObsidianDark,
-                        shape = chamferShape(12f),
-                        border = BorderStroke(
-                            width = 1.dp,
-                            brush = Brush.horizontalGradient(
-                                listOf(HudIronBorder, EmberCopper, HudBrassHighlight, EmberCopper, HudIronBorder)
+                        Surface(
+                            color = HudObsidianDark,
+                            shape = chamferShape(10f),
+                            border = BorderStroke(1.2.dp, ShieldCyan)
+                        ) {
+                            Text(
+                                text = "❖  ${snap.shrinePrompt}  ❖",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    letterSpacing = 1.2.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 10.sp
+                                ),
+                                color = ShieldCyan,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
                             )
-                        )
-                    ) {
-                        Text(
-                            text = "◆  ${snap.subtitleText}  ◆",
-                            style = MaterialTheme.typography.labelLarge.copy(
-                                letterSpacing = 1.6.sp,
-                                fontSize = 12.sp
-                            ),
-                            color = EmberGold.copy(alpha = snap.subtitleAlpha.coerceIn(0.45f, 1f)),
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp)
-                        )
+                        }
                     }
-                }
 
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = snap.narratorAlpha > 0.05f && snap.narratorLine.isNotEmpty(),
-                    enter = fadeIn(),
-                    exit = fadeOut()
-                ) {
-                    Surface(
-                        color = HudObsidianDark.copy(alpha = 0.88f),
-                        shape = RoundedCornerShape(6.dp),
-                        border = BorderStroke(1.dp, BellAmethystBright.copy(alpha = 0.6f))
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = snap.subtitleAlpha > 0.05f && snap.subtitleText.isNotEmpty(),
+                        enter = fadeIn(),
+                        exit = fadeOut()
                     ) {
-                        Text(
-                            text = "„${snap.narratorLine}”",
-                            style = MaterialTheme.typography.bodyMedium.copy(
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Medium
-                            ),
-                            color = BoneText.copy(alpha = snap.narratorAlpha.coerceIn(0.55f, 1f)),
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp)
-                        )
+                        Surface(
+                            color = HudObsidianDark,
+                            shape = chamferShape(10f),
+                            border = BorderStroke(
+                                width = 1.dp,
+                                brush = Brush.horizontalGradient(
+                                    listOf(HudIronBorder, EmberCopper, HudBrassHighlight, EmberCopper, HudIronBorder)
+                                )
+                            )
+                        ) {
+                            Text(
+                                text = "◆  ${snap.subtitleText}  ◆",
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    letterSpacing = 1.4.sp,
+                                    fontSize = 10.5.sp
+                                ),
+                                color = EmberGold.copy(alpha = snap.subtitleAlpha.coerceIn(0.45f, 1f)),
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = snap.narratorAlpha > 0.05f && snap.narratorLine.isNotEmpty(),
+                        enter = fadeIn(),
+                        exit = fadeOut()
+                    ) {
+                        Surface(
+                            color = HudObsidianDark.copy(alpha = 0.85f),
+                            shape = RoundedCornerShape(6.dp),
+                            border = BorderStroke(0.9.dp, BellAmethystBright.copy(alpha = 0.55f))
+                        ) {
+                            Text(
+                                text = "„${snap.narratorLine}”",
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Medium
+                                ),
+                                color = BoneText.copy(alpha = snap.narratorAlpha.coerceIn(0.55f, 1f)),
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 3.dp)
+                            )
+                        }
                     }
                 }
             }
 
             // Bottom Controls: Engraved Compass Thumbstick | Desktop Hint | Engraved Action Icon Cluster
-            val stickDp = (114f * uiScale).dp
-            val fireDp = (80f * uiScale).dp
-            val btnW = (76f * uiScale).dp
-            val btnH = (50f * uiScale).coerceAtLeast(48f).dp
+            val stickDp = (if (isLandscape) 104f else 114f).times(uiScale).dp
+            val fireDp = (if (isLandscape) 74f else 80f).times(uiScale).dp
+            val btnW = (if (isLandscape) 72f else 76f).times(uiScale).dp
+            val btnH = (48f * uiScale).coerceAtLeast(48f).dp
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1293,6 +1481,112 @@ private fun DrawScope.drawEngravedGlyph(glyph: EngravedGlyph, color: Color, read
             }
             if (ready) drawPath(wing, color.copy(alpha = 0.28f))
             drawPath(wing, color, style = stroke)
+        }
+    }
+}
+
+private fun DrawScope.drawThreatSigil(
+    cx: Float,
+    cy: Float,
+    isBoss: Boolean,
+    isMiniBoss: Boolean,
+    affixOrdinal: Int,
+    color: Color,
+    pulse: Float,
+    px: Float
+) {
+    val glowR = (if (isBoss) 14f else if (isMiniBoss) 11f else 8.5f) * px * pulse
+    drawCircle(
+        brush = Brush.radialGradient(
+            listOf(color.copy(alpha = 0.42f), Color.Transparent),
+            center = Offset(cx, cy),
+            radius = glowR
+        ),
+        radius = glowR,
+        center = Offset(cx, cy)
+    )
+    val strokeW = (if (isBoss) 1.6f else 1.25f) * px
+    when {
+        isBoss -> {
+            // Archon Solar Crown: wide radiant 3-pointed crown with solar core pip
+            val crown = Path().apply {
+                moveTo(cx - 10f * px, cy + 4.5f * px)
+                lineTo(cx - 11.5f * px, cy - 3.5f * px)
+                lineTo(cx - 5f * px, cy + 0.5f * px)
+                lineTo(cx, cy - 8f * px)
+                lineTo(cx + 5f * px, cy + 0.5f * px)
+                lineTo(cx + 11.5f * px, cy - 3.5f * px)
+                lineTo(cx + 10f * px, cy + 4.5f * px)
+                close()
+            }
+            drawPath(crown, Color.Black.copy(alpha = 0.7f))
+            drawPath(crown, color.copy(alpha = 0.35f))
+            drawPath(crown, color, style = Stroke(width = strokeW, join = StrokeJoin.Round))
+            drawCircle(BoneText, radius = 1.9f * px, center = Offset(cx, cy - 0.2f * px))
+        }
+        isMiniBoss -> {
+            // Horned Ember Halo: flanking crescent horns + glowing diamond core
+            val horns = Path().apply {
+                moveTo(cx - 8.5f * px, cy - 5.5f * px)
+                quadraticTo(cx - 5f * px, cy + 3.5f * px, cx, cy + 4.5f * px)
+                quadraticTo(cx + 5f * px, cy + 3.5f * px, cx + 8.5f * px, cy - 5.5f * px)
+            }
+            drawPath(horns, Color.Black.copy(alpha = 0.7f), style = Stroke(width = strokeW + 2f, cap = StrokeCap.Round))
+            drawPath(horns, color, style = Stroke(width = strokeW, cap = StrokeCap.Round))
+            val d = Path().apply {
+                moveTo(cx, cy - 6.5f * px)
+                lineTo(cx + 4f * px, cy - 1f * px)
+                lineTo(cx, cy + 4.2f * px)
+                lineTo(cx - 4f * px, cy - 1f * px)
+                close()
+            }
+            drawPath(d, color.copy(alpha = 0.45f))
+            drawPath(d, BoneText.copy(alpha = 0.9f), style = Stroke(width = 1.1f * px))
+        }
+        affixOrdinal == 1 -> {
+            // Elite Armored ("Pancerna"): Shield Crest pentagon
+            val shield = Path().apply {
+                moveTo(cx, cy - 6f * px)
+                lineTo(cx + 5.5f * px, cy - 3.5f * px)
+                lineTo(cx + 4.2f * px, cy + 2.5f * px)
+                lineTo(cx, cy + 6f * px)
+                lineTo(cx - 4.2f * px, cy + 2.5f * px)
+                lineTo(cx - 5.5f * px, cy - 3.5f * px)
+                close()
+            }
+            drawPath(shield, Color.Black.copy(alpha = 0.7f))
+            drawPath(shield, color.copy(alpha = 0.34f))
+            drawPath(shield, color, style = Stroke(width = strokeW, join = StrokeJoin.Round))
+            drawCircle(BoneText.copy(alpha = 0.85f), radius = 1.4f * px, center = Offset(cx, cy))
+        }
+        affixOrdinal == 2 -> {
+            // Elite Frenzied ("Szalona"): Twin Fangs V-blades
+            val f1 = Path().apply {
+                moveTo(cx - 6f * px, cy - 5f * px)
+                lineTo(cx, cy + 5f * px)
+                lineTo(cx + 6f * px, cy - 5f * px)
+            }
+            val f2 = Path().apply {
+                moveTo(cx - 3.5f * px, cy - 5.5f * px)
+                lineTo(cx, cy + 0.5f * px)
+                lineTo(cx + 3.5f * px, cy - 5.5f * px)
+            }
+            drawPath(f1, Color.Black.copy(alpha = 0.75f), style = Stroke(width = strokeW + 2f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            drawPath(f1, color, style = Stroke(width = strokeW, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            drawPath(f2, EmberGold, style = Stroke(width = 1.1f * px, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
+        else -> {
+            // Elite Blood ("Krwawa"): Crimson Drop / Chalice sigil
+            val drop = Path().apply {
+                moveTo(cx, cy - 6.5f * px)
+                quadraticTo(cx + 5.8f * px, cy + 0.5f * px, cx, cy + 5.5f * px)
+                quadraticTo(cx - 5.8f * px, cy + 0.5f * px, cx, cy - 6.5f * px)
+                close()
+            }
+            drawPath(drop, Color.Black.copy(alpha = 0.72f))
+            drawPath(drop, color.copy(alpha = 0.55f))
+            drawPath(drop, color, style = Stroke(width = strokeW, join = StrokeJoin.Round))
+            drawCircle(BoneText.copy(alpha = 0.9f), radius = 1.3f * px, center = Offset(cx, cy + 0.8f * px))
         }
     }
 }

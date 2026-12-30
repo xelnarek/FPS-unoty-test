@@ -60,6 +60,33 @@ enum class FpsCap(val label: String, val fps: Int) {
     MAX("MAX", 0)
 }
 
+enum class DifficultyTier(
+    val title: String,
+    val subtitle: String,
+    val enemySpeedMult: Float,
+    val enemyHpMult: Float,
+    val attackRateMult: Float,
+    val bonusShield: Float,
+    val shardMult: Float,
+    val colorHex: Long
+) {
+    ACOLYTE(
+        "Łagodny",
+        "+1 tarcza startowa, wolniejsi wrogowie, wyższe dropy leczenia",
+        0.78f, 0.82f, 0.78f, 1f, 0.90f, 0xFF39D2C0
+    ),
+    WANDERER(
+        "Normalny",
+        "+1 tarcza startowa, zbalansowane tempo fal i sprawiedliwy start",
+        0.92f, 0.95f, 0.92f, 1f, 1.0f, 0xFFE89B3C
+    ),
+    ABYSSAL(
+        "Otchłań",
+        "Klasyczne bezlitosne tempo, +22% HP wrogów i +35% Odłamków Popiołu",
+        1.14f, 1.22f, 1.16f, 0f, 1.35f, 0xFFE83340
+    )
+}
+
 enum class WeaponDef(
     val id: Int,
     val title: String,
@@ -391,7 +418,10 @@ enum class MetaUpgrade(
     WARD_SHELL("Pancerz Bazaltu", "+1 maks. tarcza (poz. 3 i 5)", 90, 90, 5, 0xFF2DCAD9),
     SOUL_MAGNET("Przyciąganie Popiołu", "+2 j. zasięgu klejnotów", 35, 30, 5, 0xFFFFCF75),
     BELL_ECHO("Głos Dzwonu", "−1.1 s odnowienia Dzwonu", 55, 45, 5, 0xFFC77DFF),
-    ECLIPSE_WILL("Wola Zaćmienia", "+12% startowego ULT", 40, 35, 5, 0xFF39D2C0)
+    ECLIPSE_WILL("Wola Zaćmienia", "+12% startowego ULT", 40, 35, 5, 0xFF39D2C0),
+    CRIT_MASTERY("Oko Kata", "+6% szansy i mocy trafień krytycznych", 45, 40, 5, 0xFFFFB703),
+    ALCHEMIST_ALT("Alchemia Strzału", "−8% odnowienia i +10% obr. Alt-Ognia", 50, 45, 5, 0xFF2DCAD9),
+    GREED_SHARDS("Relikwia Popiołu", "+12% Odłamków Popiołu (poz. 3: +1 Przelosowanie)", 65, 55, 5, 0xFFC77DFF)
 }
 
 data class UpgradeOption(
@@ -424,7 +454,8 @@ data class GameSettings(
     val sfxVolume: Float = 0.85f,
     val droneVolume: Float = 0.55f,
     val selectedClass: PlayerClass = PlayerClass.WANDERER,
-    val selectedWeaponId: Int = -1
+    val selectedWeaponId: Int = -1,
+    val difficulty: DifficultyTier = DifficultyTier.WANDERER
 ) {
     fun effectiveWeapon(): WeaponDef =
         if (selectedWeaponId in 0 until WeaponDef.entries.size) {
@@ -471,10 +502,15 @@ data class EnemyMarkerHud(
     val yNorm: Float,
     val hpRatio: Float,
     val isElite: Boolean,
+    val isMiniBoss: Boolean = false,
     val isBoss: Boolean,
+    val showHpBar: Boolean = false,
+    val affixOrdinal: Int = 0,
     val affixLabel: String,
     val affixColorHex: Long,
-    val telegraphing: Boolean
+    val telegraphing: Boolean,
+    val telegraphProgress: Float = 0f,
+    val bossPhase: Int = 1
 )
 
 data class RadarBlipHud(
@@ -502,7 +538,9 @@ data class RunResult(
     val killsByKind: Map<String, Int> = emptyMap(),
     val newBestiaryTiers: List<String> = emptyList(),
     val artifactsCollected: List<String> = emptyList(),
-    val weaponUsed: String = ""
+    val weaponUsed: String = "",
+    val difficultyTitle: String = "",
+    val contractsCompleted: Int = 0
 )
 
 data class HudSnapshot(
@@ -551,6 +589,10 @@ data class HudSnapshot(
     val narratorAlpha: Float = 0f,
     val runMutatorBadge: String = "",
     val shrinePrompt: String = "",
+    val contractText: String = "",
+    val contractProgress: Float = 0f,
+    val runWeaponLevel: Int = 1,
+    val difficultyLabel: String = "",
     val rerollsRemaining: Int = 2,
     val cutsceneProgress: Float = 0f,
     val cutsceneAct: Int = 0,
