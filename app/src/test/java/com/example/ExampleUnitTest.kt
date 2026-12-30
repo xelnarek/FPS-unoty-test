@@ -21,10 +21,10 @@ class ExampleUnitTest {
         assertEquals(7, PlayerClass.entries.size)
         assertTrue(WeaponDef.entries.all { it.altFireName.isNotBlank() && it.altFireCooldown > 1f })
 
-        assertEquals(13, EnemyKind.entries.size)
+        assertEquals(18, EnemyKind.entries.size)
         assertEquals(3, EnemyKind.entries.count { it.isMiniBoss })
-        assertEquals(1, EnemyKind.entries.count { it.isBoss })
-        assertEquals(9, EnemyKind.entries.count { !it.isMiniBoss && !it.isBoss })
+        assertEquals(2, EnemyKind.entries.count { it.isBoss })
+        assertEquals(13, EnemyKind.entries.count { !it.isMiniBoss && !it.isBoss })
         assertEquals(12, Artifact.entries.size)
         assertTrue(ArenaMutator.entries.size >= 5)
 
@@ -107,6 +107,31 @@ class ExampleUnitTest {
             assertTrue("Expected opening enemy distance >= 14f, got $d", d >= 14f)
         }
     }
+    @Test
+    fun introAutomaticallyTransitionsIntoPlayableRun() {
+        val sim = GameSimulation(audio = AudioEngine3D(), onRunFinished = {})
+        sim.startIntroCutscene(launchRunAfter = true)
+        assertEquals(GameMode.CUTSCENE_INTRO, sim.mode)
+
+        // Advance the full nine-second intro using the same fixed frame cadence as the renderer.
+        repeat(560) { sim.step(1f / 60f) }
+        assertEquals("Intro must hand control to the game fly-in", GameMode.FLY_IN, sim.mode)
+
+        // The fly-in is only a camera transition; it must not leave the simulation stuck.
+        repeat(90) { sim.step(1f / 60f) }
+        assertEquals("Gameplay must become active after the camera entry", GameMode.PLAYING, sim.mode)
+    }
+
+    @Test
+    fun skippingIntroStartsThePendingRun() {
+        val sim = GameSimulation(audio = AudioEngine3D(), onRunFinished = {})
+        sim.startIntroCutscene(launchRunAfter = true)
+        sim.skipCutscene()
+        assertEquals(GameMode.FLY_IN, sim.mode)
+        repeat(90) { sim.step(1f / 60f) }
+        assertEquals(GameMode.PLAYING, sim.mode)
+    }
+
 
     @Test
     fun weaponImpactAndChromaticAberrationTriggerAndDecay() {
@@ -114,25 +139,27 @@ class ExampleUnitTest {
         sim.startRun(instant = true)
         assertEquals(0f, sim.weaponImpactIntensity, 0.001f)
 
-        // Void Lance alt-fire emits high-intensity violet cosmic impact
+        // Void Lance alt-fire emits a visible violet impact response.
         sim.settings = sim.settings.copy(selectedWeaponId = WeaponDef.VOID_LANCE.id)
         sim.altFireCharge = 1f
         sim.input.altFirePressed = true
         sim.step(1f / 60f)
 
-        assertTrue("Expected weapon impact intensity to spike on Void Lance alt-fire", sim.weaponImpactIntensity > 0.5f)
-        assertTrue("Expected chromatic aberration to spike alongside impact", sim.chromaticAberration > 0.25f)
-        assertTrue("Expected HDR color tint to be populated", sim.weaponImpactColorB > 0.5f)
+        assertTrue("Expected impact intensity after Void Lance alt-fire", sim.weaponImpactIntensity > 0.5f)
+        assertTrue("Expected chromatic aberration with the impact", sim.chromaticAberration > 0.25f)
+        assertTrue("Expected populated HDR impact tint", sim.weaponImpactColorB > 0.5f)
 
-        // Verify smooth decay over time
         repeat(45) { sim.step(1f / 30f) }
-        assertTrue("Expected weapon impact intensity to decay back to 0", sim.weaponImpactIntensity < 0.05f)
-        assertTrue("Expected chromatic aberration to decay back to 0", sim.chromaticAberration < 0.05f)
+        assertTrue("Expected impact intensity to decay", sim.weaponImpactIntensity < 0.05f)
+        assertTrue("Expected chromatic aberration to decay", sim.chromaticAberration < 0.05f)
 
-        // Ultimate activation also drives cosmic impact + chromatic shockwave
         sim.ultCharge = 1f
         sim.input.ultPressed = true
         sim.step(1f / 60f)
-        assertTrue("Expected Ultimate to trigger weapon impact & chromatic shock", sim.weaponImpactIntensity > 0.5f && sim.chromaticAberration > 0.4f)
+        assertTrue(
+            "Expected Ultimate to trigger impact and chromatic shock",
+            sim.weaponImpactIntensity > 0.5f && sim.chromaticAberration > 0.4f
+        )
     }
+
 }
