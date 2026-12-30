@@ -430,12 +430,17 @@ class EmberRenderer(
                         EnemyKind.HERALD -> 3.05f
                         EnemyKind.MATRIARCH -> 2.55f
                         EnemyKind.INQUISITOR -> 3.15f
+                        EnemyKind.SAPPER -> 1.95f
+                        EnemyKind.MORTAR -> 2.15f
+                        EnemyKind.RIFTWEAVER -> 2.55f
+                        EnemyKind.HARPOONER -> 2.05f
+                        EnemyKind.GATEKEEPER -> 4.25f
                         EnemyKind.ARCHON -> 3.95f
                     }
                     if (projectWorldToScreen(sim.eX[i], sim.eY[i] + topOffset, sim.eZ[i])) {
                         val affix = EliteAffix.entries.getOrElse(sim.eElite[i]) { EliteAffix.NONE }
                         val label = when {
-                            isBoss -> "ARCHON"
+                            isBoss -> kindObj.title.uppercase()
                             isMiniBoss -> kindObj.title.uppercase()
                             else -> affix.label
                         }
