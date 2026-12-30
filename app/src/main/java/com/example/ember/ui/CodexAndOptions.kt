@@ -1071,7 +1071,7 @@ private fun PresetSummaryCard(
         append(if (preset.shadowSize > 0) "Cień ${preset.shadowSize}" else "Bez cienia")
         append(" · Par. ${preset.parallaxSteps}")
         append("\n")
-        append(if (preset.bloomPasses > 0) "Bloom ${preset.bloomPasses}×" else "Prosty glow")
+        append(if (preset.bloomPasses > 0) "Kawase ${(preset.bloomPasses + 1).coerceAtMost(5)}×" else "Prosty glow")
         append(if (preset.fxaa) " · FXAA" else "")
     }
     GothicPanel(
