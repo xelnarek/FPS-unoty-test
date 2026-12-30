@@ -530,7 +530,7 @@ object ProceduralMeshes {
         for (side in -1..1 step 2) {
             mb.addBox(side * 0.72f, 0.55f, 0f, 0.35f, 0.42f, 0.55f)
             mb.addTaperedSpike(side * 0.72f, 0.85f, -0.1f, side * 1.02f, 1.5f, -0.35f, 0.22f, 0.02f, 5)
-            mb.addBox(side * 0.36f, -0.86f, 0.03f, 0.26f, 0.64f, 0.28f)
+            mb.addBox(side * 0.36f, -0.48f, 0.03f, 0.26f, 0.54f, 0.28f)
         }
         mb.addTaperedSpike(-0.2f, 1.05f, -0.1f, -0.42f, 1.62f, -0.25f, 0.12f, 0.015f, 5)
         mb.addTaperedSpike(0.2f, 1.05f, -0.1f, 0.42f, 1.62f, -0.25f, 0.12f, 0.015f, 5)
