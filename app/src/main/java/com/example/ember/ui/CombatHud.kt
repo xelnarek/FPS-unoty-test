@@ -90,7 +90,8 @@ private enum class EngravedGlyph {
     BELL,
     ECLIPSE_ULT,
     DOUBLE_JUMP,
-    DASH_WING
+    DASH_WING,
+    ALT_SHOT
 }
 
 @Composable
@@ -406,6 +407,26 @@ fun CombatHud(
                             )
                         }
 
+                        if (snap.worldEventLabel.isNotEmpty()) {
+                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(
+                                    text = snap.worldEventLabel,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp),
+                                    color = ThreatCrimson,
+                                    maxLines = 1
+                                )
+                                Box(modifier = Modifier.fillMaxWidth().height(3.dp).background(Color.White.copy(alpha = 0.10f), RoundedCornerShape(2.dp))) {
+                                    Box(modifier = Modifier.fillMaxHeight().fillMaxWidth(snap.worldEventProgress.coerceIn(0f, 1f)).background(ThreatCrimson, RoundedCornerShape(2.dp)))
+                                }
+                            }
+                        }
+                        Text(
+                            text = snap.classAbilityHint,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                            color = ShieldCyan.copy(alpha = 0.82f),
+                            maxLines = 2
+                        )
+
                         if (snap.activeSynergies.isNotEmpty() || snap.activePacts.isNotEmpty()) {
                             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 snap.activeSynergies.take(2).forEach {
@@ -672,6 +693,16 @@ fun CombatHud(
                             cd = stringResource(R.string.cd_ult),
                             onClick = { input.ultPressed = true }
                         )
+                        EngravedActionButton(
+                            label = snap.altFireLabel,
+                            glyph = EngravedGlyph.ALT_SHOT,
+                            charge = snap.altFireCharge,
+                            accent = ShieldCyan,
+                            readyTint = BellAmethystBright,
+                            tag = "alt_fire_button",
+                            cd = snap.altFireDescription,
+                            onClick = { input.altFirePressed = true }
+                        )
                     }
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -920,6 +951,15 @@ private fun DrawScope.drawEngravedGlyph(glyph: EngravedGlyph, color: Color, read
             drawLine(color, Offset(cx, h * 0.86f), Offset(cx, h), strokeWidth = 1.3.dp.toPx(), cap = StrokeCap.Round)
             drawLine(color, Offset(0f, cy), Offset(w * 0.14f, cy), strokeWidth = 1.3.dp.toPx(), cap = StrokeCap.Round)
             drawLine(color, Offset(w * 0.86f, cy), Offset(w, cy), strokeWidth = 1.3.dp.toPx(), cap = StrokeCap.Round)
+        }
+
+        EngravedGlyph.ALT_SHOT -> {
+            drawCircle(color, radius = w * 0.30f, center = Offset(cx, cy), style = stroke)
+            drawCircle(color, radius = w * 0.10f, center = Offset(cx, cy), style = stroke)
+            drawLine(color, Offset(cx, h * 0.02f), Offset(cx, h * 0.26f), strokeWidth = 1.4.dp.toPx(), cap = StrokeCap.Round)
+            drawLine(color, Offset(cx, h * 0.74f), Offset(cx, h * 0.98f), strokeWidth = 1.4.dp.toPx(), cap = StrokeCap.Round)
+            drawLine(color, Offset(w * 0.02f, cy), Offset(w * 0.26f, cy), strokeWidth = 1.4.dp.toPx(), cap = StrokeCap.Round)
+            drawLine(color, Offset(w * 0.74f, cy), Offset(w * 0.98f, cy), strokeWidth = 1.4.dp.toPx(), cap = StrokeCap.Round)
         }
 
         EngravedGlyph.DOUBLE_JUMP -> {
